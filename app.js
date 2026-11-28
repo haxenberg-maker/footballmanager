@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261128a';
+const APP_VERSION = '20261128b';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -395,6 +395,8 @@ async function loadAll() {
         if (pe) throw pe;
 
         db.players = (playersRaw || []).map(rowToPlayer);
+        const pushIdentity=identityPlayer(pushPlayerName,localStorage.getItem('pushPlayerId'));
+        if(pushIdentity){pushPlayerName=pushIdentity.name;localStorage.setItem('pushPlayerName',pushIdentity.name);localStorage.setItem('pushPlayerId',String(pushIdentity.id));}
 
 
         // If empty DB — seed default players
@@ -438,7 +440,7 @@ async function loadAll() {
         // ca să nu se DUPLICE mai jos, la calculul realizărilor istorice (care rulează
         // pe TOATĂ istoria, nu doar sezonul curent — vezi blocul "Realizări istorice").
         function mapMatchHistoryRow(h, goalsPerMatchLocal){
-            const goals = goalsPerMatchLocal[h.id] || [];
+            const goals = (goalsPerMatchLocal[h.id] || []).map(identityGoal);
             // Aggregate goals per player for top scorer — golurile de penalty (is_penalty:true)
             // se țin STRICT separat, nu se adună la golurile normale.
             const playerGoals = {};
@@ -472,10 +474,10 @@ async function loadAll() {
                 date: h.date, winner: h.winner, score: h.score,
                 imbalanced: h.imbalanced||false,
                 startedAt: h.started_at||null, endedAt: h.ended_at||null,
-                orangePlayers: h.orange_players || [],
-                greenPlayers:  h.green_players  || [],
-                blackPlayers:  h.black_players  || [],
-                roundsDetail:  h.rounds_detail  || null, // istoric ture (doar meciuri mod 3 echipe)
+                orangePlayers: identityTeam(h.orange_players,h.identity_roster?.orange_players),
+                greenPlayers: identityTeam(h.green_players,h.identity_roster?.green_players),
+                blackPlayers: identityTeam(h.black_players,h.identity_roster?.black_players),
+                roundsDetail: identityRounds(h.rounds_detail) || null, // istoric ture (doar meciuri mod 3 echipe)
                 playerGoals,   // { playerName: goalsScored } — folosit la editarea meciului
                 playerAssists, // { playerName: assists } — pentru MVP (goluri + asisturi + minute)
                 playerPenaltyGoals, // { playerName: goluriPenalty } — SEPARAT de playerGoals
@@ -625,9 +627,29 @@ async function loadAll() {
     }
 }
 
+// Identitate permanentă: ID prioritar, alias exact unic pentru istoricul vechi.
+function identityPlayer(name, id){
+    if(id != null && id !== ''){
+        const p=db.players.find(x=>String(x.id)===String(id));
+        if(p) return p;
+    }
+    if(typeof name!=='string' || !name.trim()) return null;
+    const matches=db.players.filter(p=>p.name===name || (p.nameAliases||[]).includes(name));
+    return matches.length===1 ? matches[0] : null;
+}
+function identityName(name,id){return identityPlayer(name,id)?.name ?? name;}
+function identityTeam(names, ids){
+    return (Array.isArray(names)?names:[]).map((n,i)=>identityName(n,Array.isArray(ids)&&ids.length===names.length?ids[i]:null));
+}
+function identityGoal(g){return {...g,player_name:identityName(g.player_name,g.identity_player_id),assist_name:identityName(g.assist_name,g.identity_assist_id)};}
+function identityRounds(rounds){
+    if(!Array.isArray(rounds)) return rounds;
+    return rounds.map(r=>({...r,goals:Array.isArray(r.goals)?r.goals.map(identityGoal):r.goals,penalty_shots:Array.isArray(r.penalty_shots)?r.penalty_shots.map(identityGoal):r.penalty_shots}));
+}
+
 function rowToPlayer(p) {
     return {
-        id: p.id, name: p.name, status: p.status||'bench', role: p.role||null,
+        id: p.id, name: p.name, nameAliases: Array.isArray(p.name_aliases) ? p.name_aliases : [], status: p.status||'bench', role: p.role||null,
         preferredDays: normalizePreferredDays(p.preferred_days),
         positionPrimary: p.position_primary || null,
         positionSecondary: p.position_secondary || null,
@@ -664,19 +686,14 @@ async function seedDefaultPlayers() {
     await sb.from('ratings').insert(ratingRows);
 }
 
-async function dbUpdatePlayer(p) {
-    const { error } = await sb.from('players').upsert({
-        id:p.id, name:p.name, status:p.status,
-        wins:p.wins, games:p.games, match_history:p.matchHistory,
-        total_goals: p.totalGoals||0,
-        total_goals_conceded: p.totalGoalsConceded||0,
-        last_imbalance_loss: p.lastImbalanceLoss||0,
-        speed_status: p.speedStatus||null
-    });
-    if (error) {
-        console.error('dbUpdatePlayer error for', p.name, ':', error.message, error.details, error.hint);
-        throw error;
-    }
+async function dbUpdatePlayer(p, isNew=false) {
+    const payload={status:p.status,wins:p.wins,games:p.games,match_history:p.matchHistory,
+        total_goals:p.totalGoals||0,total_goals_conceded:p.totalGoalsConceded||0,
+        last_imbalance_loss:p.lastImbalanceLoss||0,speed_status:p.speedStatus||null};
+    const {error}=isNew
+        ? await sb.from('players').insert({id:p.id,name:p.name,...payload})
+        : await sb.from('players').update(payload).eq('id',p.id);
+    if(error){console.error('dbUpdatePlayer:',p.id,error.message);throw error;}
 }
 
 async function dbInsertRating(playerId, r) {
@@ -2564,7 +2581,7 @@ function addNewPlayer(){
     const name=prompt('Numele jucătorului nou:');if(!name||!name.trim())return;
     const newP={id:Date.now(),name:name.trim(),status:'active',wins:0,games:0,matchHistory:[],ratings:[{_dbId:null,rater:'Initial',date:today,general:5,viteza:5,tehnica:5,strategie:5,aparare:5}]};
     db.players.push(newP);render();
-    dbUpdatePlayer(newP)
+    dbUpdatePlayer(newP,true)
         .then(()=>sb.from('ratings').insert({player_id:newP.id,rater:'Initial',date:today,general:5,viteza:5,tehnica:5,strategie:5,aparare:5}))
         .catch(e=>showToast('⚠️ '+e.message));
     showToast(`✅ ${name.trim()} adăugat!`);
@@ -3221,49 +3238,33 @@ async function saveArchetype(id){
         showToast(`✅ Profil actualizat: ${p.name}`);
     }catch(e){showToast('⚠️ '+e.message);}
 }
+const renamingPlayerIds=new Set();
 async function savePlayerName(id){
+    if(!isAdmin()){showToast('⚠️ Doar administratorul poate redenumi jucătorii.');return;}
     const input=document.getElementById(`editname-${id}`);
-    const newName=input.value.trim();
+    const p=db.players.find(x=>String(x.id)===String(id));
+    if(!input||!p||renamingPlayerIds.has(String(id))) return;
+    const newName=input.value.trim(),oldName=p.name;
     if(!newName){showToast('⚠️ Numele nu poate fi gol!');return;}
-    const p=db.players.find(x=>x.id==id);
-    const oldName=p.name;
-    if(oldName===newName) return;
-    p.name=newName;
-    render();buildPlayerEditList();
-
+    if(oldName===newName)return;
+    renamingPlayerIds.add(String(id));input.disabled=true;
     try{
-        // 1. Update players table
-        await dbUpdatePlayer(p);
-
-        // 2. Update ratings — rater field
-        await sb.from('ratings').update({rater:newName}).eq('rater',oldName);
-
-        // 3. Update match_history — orange_players and green_players arrays
-        // Fetch all matches that contain old name
-        const{data:matches}=await sb.from('match_history').select('id,orange_players,green_players');
-        const toUpdate=(matches||[]).filter(m=>
-            (m.orange_players||[]).includes(oldName)||(m.green_players||[]).includes(oldName)
-        );
-        await Promise.all(toUpdate.map(m=>sb.from('match_history').update({
-            orange_players:(m.orange_players||[]).map(n=>n===oldName?newName:n),
-            green_players: (m.green_players ||[]).map(n=>n===oldName?newName:n)
-        }).eq('id',m.id)));
-
-        // Also update db.history in memory
-        db.history.forEach(h=>{
-            h.orangePlayers=(h.orangePlayers||[]).map(n=>n===oldName?newName:n);
-            h.greenPlayers =(h.greenPlayers ||[]).map(n=>n===oldName?newName:n);
-        });
-
-        // 5. Update profiles display_name if linked
-        try{
-            await sb.from('profiles').update({display_name:newName}).eq('display_name',oldName);
-        }catch(e){}
-
-        showToast(`✅ Redenumit: ${oldName} → ${newName}`);
-        render();
-    }catch(e){showToast('⚠️ '+e.message);}
+        // Preflight: dacă migrarea lipsește, nu atingem numele.
+        const schema=await sb.from('players').select('id,name_aliases').eq('id',id).single();
+        if(schema.error)throw new Error('Rulează mai întâi identitate_jucatori.sql în Supabase: '+schema.error.message);
+        const {data,error}=await sb.from('players').update({name:newName}).eq('id',id).select('id,name,name_aliases').single();
+        if(error)throw error;
+        p.name=data.name;p.nameAliases=data.name_aliases||[];
+        if(pushPlayerName===oldName || String(localStorage.getItem('pushPlayerId'))===String(id)){
+            pushPlayerName=data.name;localStorage.setItem('pushPlayerName',data.name);localStorage.setItem('pushPlayerId',String(id));
+        }
+        // Reîncarcă istoricul, golurile, ratingurile și scenariile după COMMIT.
+        await loadAll();renderLobby();buildPlayerEditList();
+        showToast(`✅ Redenumit: ${oldName} → ${data.name} · ID păstrat`);
+    }catch(e){if(input.isConnected)input.value=oldName;showToast('⚠️ '+e.message);}
+    finally{renamingPlayerIds.delete(String(id));if(input.isConnected)input.disabled=false;}
 }
+
 async function deletePlayer(id){
     const p=db.players.find(x=>x.id==id);
     showConfirm('🗑️',`Șterge ${p.name}?`,'Toate datele jucătorului vor fi șterse.','Șterge','#c62828',async()=>{
@@ -3280,7 +3281,7 @@ function addNewPlayerFromSettings(){
     const name=prompt('Numele jucătorului nou:');if(!name||!name.trim())return;
     const newP={id:Date.now(),name:name.trim(),status:'active',wins:0,games:0,matchHistory:[],ratings:[{_dbId:null,rater:'Initial',date:today,general:5,viteza:5,tehnica:5,strategie:5,aparare:5}]};
     db.players.push(newP);render();buildPlayerEditList();
-    dbUpdatePlayer(newP)
+    dbUpdatePlayer(newP,true)
         .then(()=>sb.from('ratings').insert({player_id:newP.id,rater:'Initial',date:today,general:5,viteza:5,tehnica:5,strategie:5,aparare:5}))
         .catch(e=>showToast('⚠️ '+e.message));
     showToast(`✅ ${name.trim()} adăugat!`);
@@ -3947,6 +3948,7 @@ async function enablePushNotifications(){
         },{onConflict:'player_name'});
         pushPlayerName=playerName;
         localStorage.setItem('pushPlayerName',playerName);
+        const player=identityPlayer(playerName);if(player)localStorage.setItem('pushPlayerId',String(player.id));
         document.getElementById('pushStatusVal').textContent='Activ';
         document.getElementById('pushStatusVal').className='push-status-val active';
         document.getElementById('pushPlayerVal').textContent=playerName;
@@ -3976,7 +3978,7 @@ function copyPlayerLink(){
     const p = db.players.find(x=>x.id==currentPlayerId);
     if(!p){ showToast('Nu am găsit jucătorul','error'); return; }
     const base = window.location.href.replace(/[^/]*$/, ''); // directorul curent, indiferent de numele fișierului
-    const url = `${base}clasament.html?player=${encodeURIComponent(p.name)}`;
+    const url = `${base}clasament.html?player_id=${encodeURIComponent(p.id)}`;
     const done = ()=> showToast(`🔗 Link copiat pentru ${p.name}`, 'g');
     const fail = ()=>{
         window.prompt('Copiază linkul manual:', url);
@@ -4790,7 +4792,7 @@ async function openMatchModal(idx){
     if(h._dbId){
         try{
             const{data}=await sb.from('match_goals').select('*').eq('match_id',h._dbId).order('minute',{ascending:true,nullsFirst:false});
-            goalsData=data||[];
+            goalsData=(data||[]).map(identityGoal);
         }catch(e){ console.warn('match_goals load:',e.message); }
     }
 
@@ -5096,7 +5098,7 @@ async function openMatchEditor(idx) {
     if (h._dbId) {
         try {
             const { data: goalRows } = await sb.from('match_goals').select('*').eq('match_id', h._dbId).order('minute', { ascending: true, nullsFirst: false });
-            (goalRows||[]).forEach(g=>{
+            (goalRows||[]).map(identityGoal).forEach(g=>{
                 if ((g.goals||0) > 0) {
                     meGoalEvents.push({ player: g.player_name, minute: g.minute!=null ? g.minute : '', goals: g.goals });
                 }
@@ -5816,6 +5818,7 @@ function snapshotTeams(){
 
 function applyScenario(sc){
     if(!sc) return;
+    sc={...sc,orange:identityTeam(sc.orange),green:identityTeam(sc.green)};
     // Only move eligible players — don't touch others
     const eligible = getEligiblePlayers().map(p=>p.name);
     db.players.forEach(p=>{
