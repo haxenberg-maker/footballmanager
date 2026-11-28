@@ -539,6 +539,28 @@
         .lobby-player-chip.absent .chip-name{color:#b33030;text-decoration:line-through;}
         .lobby-confirmed-count{font-size:0.78rem;color:#2f5fcf;font-weight:700;margin-top:10px;}
 
+
+        /* Preferințe de joc — integrate în profil și în lobby */
+        .weekday-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;padding:8px 10px;background:var(--surface-3);border:1px solid var(--border);border-radius:var(--r-md);}
+        .weekday-filter[hidden]{display:none;}
+        .weekday-filter small{flex:1 1 100%;color:var(--ink-dim);font-size:.77rem;}
+        .weekday-filter button{font-size:.8rem;min-height:36px;background:var(--surface);border:1px solid var(--border);}
+        .weekday-filter button[aria-pressed="true"],.weekday-button[aria-pressed="true"]{background:#dde9ff;color:#1554b3;border-color:#2979ff;}
+        .weekday-buttons{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;width:100%;max-width:380px;}
+        .weekday-button{min-width:0;min-height:36px;padding:4px 2px;background:var(--surface);border:1px solid var(--border);color:var(--ink-dim);font-size:.83rem;}
+        .weekday-button:disabled{opacity:1;cursor:default;}
+        .weekday-profile{display:flex;flex-direction:column;gap:7px;padding:10px;margin-bottom:12px;background:var(--surface-3);border:1px solid var(--border);border-radius:var(--r-md);}
+        .weekday-profile small,.weekday-player-info small{color:var(--ink-faint);font-size:.76rem;}
+        .weekday-save{background:#dde9ff;color:#1554b3;border:1px solid #2979ff;align-self:flex-start;}
+        .weekday-prefs-modal{background:var(--card);width:min(94%,650px);max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);}
+        .weekday-prefs-list{min-height:0;overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+        .weekday-player-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--border);}
+        .weekday-player-row:last-child{border-bottom:0;}
+        .weekday-player-info{flex:1;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere;}
+        .weekday-player-row .weekday-buttons{flex:0 1 345px;}
+        .weekday-empty{width:100%;text-align:center;padding:14px 0;color:var(--ink-faint);font-size:.8rem;}
+        @media(max-width:520px){.weekday-player-row{flex-direction:column;align-items:stretch;gap:5px;}.weekday-player-row .weekday-buttons{flex:auto;max-width:none;}.weekday-player-info{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;}.weekday-button{min-height:44px;}.weekday-filter button{min-height:44px;}}
+
         /* Presence modal */
         .presence-modal{background:#fff8ed;width:90%;max-width:360px;border-radius:20px;padding:30px 24px;border:1px solid #d3bd8c;box-shadow:0 30px 80px rgba(0,0,0,0.9);text-align:center;}
         .presence-icon{font-size:3rem;margin-bottom:10px;}
@@ -1189,6 +1211,7 @@
         <div class="ctrl-popover" id="adminMenu">
             <button onclick="openScheduleModal()">📅 Programează</button>
             <button onclick="addNewPlayer()">+ Jucător</button>
+            <button onclick="openWeekdayPreferences()">📅 Zile preferate jucători</button>
             <div class="popover-divider"></div>
             <button onclick="recalculateStatsFromUI()" title="Recalculează golurile, victoriile și meciurile tuturor jucătorilor din istoricul real al meciurilor" style="color:#1a4a7a;">🔄 Recalculează statistici</button>
             <button onclick="recalculateConcededOnly()" title="Recalculează STRICT golurile primite — nu atinge victorii/meciuri/goluri date" style="color:#b71c1c;">🥅 Doar golurile primite</button>
@@ -1432,6 +1455,12 @@
     </div>
     <div class="lobby-body">
         <div class="lobby-hint">Click pe jucător pentru a marca prezența:</div>
+        <div class="weekday-filter" id="lobbyWeekdayBar" hidden>
+            <button type="button" id="lobbyWeekdayOnly" onclick="setLobbyWeekdayMode(false)" aria-pressed="true">Ziua meciului</button>
+            <button type="button" id="lobbyWeekdayAll" onclick="setLobbyWeekdayMode(true)" aria-pressed="false">Toți jucătorii</button>
+            <small id="lobbyWeekdayLabel"></small>
+        </div>
+        <button type="button" class="admin-only" onclick="openWeekdayPreferences()" style="margin-bottom:10px;background:#fff7e8;border:1px solid var(--border);color:var(--ink-dim);">📅 Configurează zilele jucătorilor</button>
         <div class="lobby-search-wrap" style="position:relative;margin-bottom:10px;">
             <input type="text" id="lobbySearch" placeholder="🔎 Caută jucător…" autocomplete="off"
                 oninput="filterLobbySearch(this.value)"
@@ -1485,6 +1514,7 @@
     <!-- Tab: Stats/Rating -->
     <div class="modal-tab-panel active" id="tabStats">
         <div id="modalQuickGlance" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+        <div class="weekday-profile" id="profileWeekdays"></div>
         <div id="statsEditPanel" style="display:none;"></div>
         <div id="adminRatingPanel" style="display:none;"></div>
         <div id="adminSpeedPanel" style="display:none;"></div>
@@ -1590,11 +1620,26 @@
 </div>
 </div>
 
+<!-- PREFERINȚE SĂPTĂMÂNALE (admin) -->
+<div class="modal-overlay" id="weekdayPrefsOverlay" onclick="if(event.target===this)closeWeekdayPreferences()">
+    <div class="weekday-prefs-modal" role="dialog" aria-modal="true" aria-labelledby="weekdayPrefsTitle">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div class="schedule-title" id="weekdayPrefsTitle" style="margin:0;">Zile preferate de joc</div>
+            <button type="button" onclick="closeWeekdayPreferences()" aria-label="Închide">✕</button>
+        </div>
+        <small style="color:var(--ink-dim);">Selectează una sau mai multe zile pentru fiecare jucător. Preferințele nu confirmă automat prezența.</small>
+        <input type="search" class="schedule-input" id="weekdayPlayerSearch" placeholder="Caută jucător…" oninput="renderWeekdayPreferences()" autocomplete="off">
+        <div class="weekday-prefs-list" id="weekdayPrefsList"></div>
+        <small id="weekdayPrefsSummary" style="color:var(--ink-dim);" aria-live="polite"></small>
+        <button type="button" class="weekday-save" id="weekdayPrefsSave" onclick="saveWeekdayPreferences()" style="width:100%;min-height:44px;">Salvează modificările</button>
+    </div>
+</div>
+
 <!-- SCHEDULE MODAL -->
 <div class="modal-overlay" id="scheduleOverlay" onclick="if(event.target===this)closeScheduleModal()">
 <div class="schedule-modal">
     <div class="schedule-title" id="scheduleTitle">📅 Programează Meci</div>
-    <div class="schedule-field"><label>Data meciului</label><input type="date" class="schedule-input" id="scheduleDate"></div>
+    <div class="schedule-field"><label>Data meciului</label><input type="date" class="schedule-input" id="scheduleDate" oninput="renderScheduleWeekdayPreview()"><div id="scheduleWeekdayPreview" style="font-size:.8rem;color:var(--ink-dim);margin-top:5px;"></div></div>
     <div class="schedule-field"><label>Ora</label><input type="time" class="schedule-input" id="scheduleTime"></div>
     <div class="schedule-field"><label>Locație (opțional)</label><input type="text" class="schedule-input" id="scheduleLocation" placeholder="ex: Terenul din Bârlad"></div>
     <div style="display:flex;gap:8px;margin-top:4px;">
@@ -1910,7 +1955,7 @@
 </div>
 
 <script src="smart-rating.js?v=20260903c"></script>
-<script src="app.js?v=20260903e"></script>
+<script src="app.js?v=20261128a"></script>
 
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic

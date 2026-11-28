@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20260903e';
+const APP_VERSION = '20261128a';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -216,6 +216,13 @@ let db = makeDb();
 // schimbat nimic (evită umplerea tabelului la fiecare recalculare/load).
 let lastRatingSnapshot = {};
 let lobbySearchQuery = ''; // filtrul de căutare din secțiunea de prezență
+const WEEKDAYS = ['Luni','Marți','Miercuri','Joi','Vineri','Sâmbătă','Duminică'];
+const WEEKDAY_SHORT = ['Lu','Ma','Mi','Jo','Vi','Sâ','Du'];
+const lobbyAllDays = new Map(); // override temporar, separat pentru fiecare slot și dată
+let weekdayDraft = new Map();
+let weekdaySaving = false;
+let profileWeekdayDraft = [];
+let profileWeekdaySaving = false;
 let currentPlayerId = null;
 let selectedCats = {general:null,viteza:null,tehnica:null,strategie:null,aparare:null};
 let activeCatTab = 'general', ratingChartInstance = null, csvParsed = null;
@@ -621,6 +628,7 @@ async function loadAll() {
 function rowToPlayer(p) {
     return {
         id: p.id, name: p.name, status: p.status||'bench', role: p.role||null,
+        preferredDays: normalizePreferredDays(p.preferred_days),
         positionPrimary: p.position_primary || null,
         positionSecondary: p.position_secondary || null,
         wins: p.wins||0, games: p.games||0,
@@ -2192,6 +2200,141 @@ function clearLobbySearch(){
     renderLobby();
 }
 
+// ISO weekday: 1 = Luni ... 7 = Duminică. Data calendaristică nu depinde de fusul orar.
+function normalizePreferredDays(days){
+    return [...new Set((Array.isArray(days)?days:[]).map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=7))].sort((a,b)=>a-b);
+}
+function weekdayFromMatchDate(date){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date||'')) return null;
+    const parsed = new Date(date+'T12:00:00Z');
+    if(!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10)!==date) return null;
+    return parsed.getUTCDay() || 7;
+}
+function weekdayLobbyKey(){ return `${db.activeMatch}:${db.nextMatch.date||''}`; }
+function setLobbyWeekdayMode(all){
+    lobbyAllDays.set(weekdayLobbyKey(),!!all);
+    // Alegerea explicită a unui filtru încheie căutarea globală.
+    lobbySearchQuery='';
+    const input=document.getElementById('lobbySearch'); if(input) input.value='';
+    const clear=document.getElementById('lobbySearchClear'); if(clear) clear.style.display='none';
+    renderLobby();
+}
+function playerHasLobbyAnswer(p,nm){
+    return (nm.confirmedIds||[]).some(id=>String(id)===String(p.id)) || (nm.absentIds||[]).some(id=>String(id)===String(p.id));
+}
+function getWeekdayLobbySelection(players,nm,showAll=false,searching=false){
+    const day = weekdayFromMatchDate(nm.date);
+    const configured = players.some(p=>normalizePreferredDays(p.preferredDays).length>0);
+    const filtered = day && configured ? players.filter(p=>normalizePreferredDays(p.preferredDays).includes(day)||playerHasLobbyAnswer(p,nm)) : players;
+    return {day, configured, filtered, visible:showAll||searching?players:filtered};
+}
+function weekdayButtons(days,onToggle,disabled=false){
+    const wrap=document.createElement('div'); wrap.className='weekday-buttons';
+    WEEKDAY_SHORT.forEach((label,i)=>{
+        const btn=document.createElement('button'); btn.type='button'; btn.className='weekday-button';
+        btn.textContent=label; btn.title=WEEKDAYS[i]; btn.setAttribute('aria-label',WEEKDAYS[i]);
+        btn.setAttribute('aria-pressed',String(days.includes(i+1))); btn.disabled=disabled;
+        btn.onclick=()=>onToggle(i+1); wrap.appendChild(btn);
+    });
+    return wrap;
+}
+function flipWeekday(days,day){ return normalizePreferredDays(days.includes(day)?days.filter(d=>d!==day):[...days,day]); }
+async function persistPreferredDays(playerId,days){
+    if(!isAdmin()) throw new Error('Doar adminul poate modifica preferințele.');
+    const normalized=normalizePreferredDays(days);
+    // Scriem exclusiv coloana nouă, fără să suprascriem ratingul, statusul sau statisticile.
+    const {data,error}=await sb.from('players').update({preferred_days:normalized}).eq('id',playerId).select('id,preferred_days').single();
+    if(error) throw error;
+    if(!data) throw new Error('Jucătorul nu a putut fi actualizat.');
+    const p=db.players.find(x=>String(x.id)===String(playerId));
+    if(p) p.preferredDays=normalizePreferredDays(data.preferred_days);
+}
+function refreshPreferredDaysLobby(){
+    try{localStorage.setItem('fb_club_v6',JSON.stringify(db));}catch(_){}
+    renderLobby();
+}
+function openWeekdayPreferences(){
+    if(!isAdmin()) return;
+    weekdayDraft=new Map();
+    document.getElementById('weekdayPlayerSearch').value='';
+    document.getElementById('weekdayPrefsOverlay').style.display='flex';
+    renderWeekdayPreferences();
+}
+function closeWeekdayPreferences(){
+    if(weekdaySaving) return;
+    if(weekdayDraft.size && !window.confirm('Renunți la modificările nesalvate?')) return;
+    weekdayDraft.clear(); document.getElementById('weekdayPrefsOverlay').style.display='none';
+}
+function renderWeekdayPreferences(){
+    const list=document.getElementById('weekdayPrefsList'); if(!list) return;
+    const q=normalizeSearchStr(document.getElementById('weekdayPlayerSearch').value.trim());
+    const players=[...db.players].sort((a,b)=>a.name.localeCompare(b.name,'ro'));
+    list.replaceChildren();
+    const frag=document.createDocumentFragment();
+    players.filter(p=>normalizeSearchStr(p.name).includes(q)).forEach(p=>{
+        const days=weekdayDraft.get(p.id)||normalizePreferredDays(p.preferredDays);
+        const row=document.createElement('div'); row.className='weekday-player-row';
+        const info=document.createElement('div'); info.className='weekday-player-info';
+        const name=document.createElement('strong'); name.textContent=p.name;
+        const detail=document.createElement('small'); detail.textContent=days.length?days.map(d=>WEEKDAY_SHORT[d-1]).join(' · '):'Neconfigurat';
+        info.append(name,detail); row.appendChild(info);
+        row.appendChild(weekdayButtons(days,day=>{
+            const next=flipWeekday(days,day);
+            if(next.join(',')===normalizePreferredDays(p.preferredDays).join(',')) weekdayDraft.delete(p.id);
+            else weekdayDraft.set(p.id,next);
+            renderWeekdayPreferences();
+        },weekdaySaving));
+        frag.appendChild(row);
+    });
+    list.appendChild(frag);
+    if(!list.childElementCount) list.textContent='Niciun jucător găsit.';
+    document.getElementById('weekdayPrefsSummary').textContent=`${players.filter(p=>(weekdayDraft.get(p.id)||normalizePreferredDays(p.preferredDays)).length).length}/${players.length} configurați · ${weekdayDraft.size} modificări`;
+    const save=document.getElementById('weekdayPrefsSave'); save.disabled=weekdaySaving||!weekdayDraft.size;
+    save.textContent=weekdaySaving?'Se salvează…':'Salvează modificările';
+}
+async function saveWeekdayPreferences(){
+    if(!isAdmin()||weekdaySaving||!weekdayDraft.size) return;
+    weekdaySaving=true; renderWeekdayPreferences();
+    const entries=[...weekdayDraft];
+    const results=await Promise.allSettled(entries.map(async ([id,days])=>{
+        await persistPreferredDays(id,days); weekdayDraft.delete(id);
+    }));
+    weekdaySaving=false; refreshPreferredDaysLobby(); renderWeekdayPreferences();
+    const failures=results.filter(r=>r.status==='rejected');
+    if(failures.length) showToast(`⚠️ ${failures.length} nesalvate: ${failures[0].reason.message||failures[0].reason}`);
+    else showToast(`✅ Preferințe salvate pentru ${entries.length} jucători.`,'g');
+}
+function renderProfileWeekdays(p,reset=false){
+    const panel=document.getElementById('profileWeekdays'); if(!panel) return;
+    if(reset) profileWeekdayDraft=normalizePreferredDays(p.preferredDays);
+    const days=isAdmin()?profileWeekdayDraft:normalizePreferredDays(p.preferredDays);
+    panel.replaceChildren();
+    const title=document.createElement('strong'); title.textContent='📅 Zile preferate de joc'; panel.appendChild(title);
+    panel.appendChild(weekdayButtons(days,day=>{
+        profileWeekdayDraft=flipWeekday(profileWeekdayDraft,day); renderProfileWeekdays(p);
+    },!isAdmin()||profileWeekdaySaving));
+    const hint=document.createElement('small'); hint.textContent=days.length?days.map(d=>WEEKDAYS[d-1]).join(', '):'Nicio zi configurată'; panel.appendChild(hint);
+    if(isAdmin()){
+        const save=document.createElement('button'); save.type='button'; save.className='weekday-save';
+        save.textContent=profileWeekdaySaving?'Se salvează…':'Salvează zilele';
+        save.disabled=profileWeekdaySaving||days.join(',')===normalizePreferredDays(p.preferredDays).join(',');
+        save.onclick=async()=>{
+            profileWeekdaySaving=true; renderProfileWeekdays(p);
+            try{ await persistPreferredDays(p.id,days); refreshPreferredDaysLobby(); showToast('✅ Zile preferate salvate.','g'); }
+            catch(e){showToast('⚠️ '+e.message);}
+            finally{profileWeekdaySaving=false; if(String(currentPlayerId)===String(p.id)) renderProfileWeekdays(p); else {const active=db.players.find(x=>x.id==currentPlayerId);if(active) renderProfileWeekdays(active);}}
+        };
+        panel.appendChild(save);
+    }
+}
+function renderScheduleWeekdayPreview(){
+    const el=document.getElementById('scheduleWeekdayPreview'); if(!el)return;
+    const day=weekdayFromMatchDate(document.getElementById('scheduleDate').value);
+    if(!day){el.textContent='';return;}
+    const count=db.players.filter(p=>normalizePreferredDays(p.preferredDays).includes(day)).length;
+    el.textContent=`${WEEKDAYS[day-1]} · ${count} jucători cu această zi preferată`;
+}
+
 function renderLobby(){
     renderMatchTabs();
     const nm=db.nextMatch;
@@ -2233,14 +2376,35 @@ function renderLobby(){
     let sortedPlayers = withRate
         .sort((a,b)=> a.p.name.localeCompare(b.p.name,'ro'));
 
-    // Filtrare după căutare (fără diacritice, insensibil la majuscule)
+    // Filtrul implicit folosește ziua meciului activ; răspunsurile existente rămân vizibile.
     const searchQ = normalizeSearchStr(lobbySearchQuery.trim());
+    const allMode = lobbyAllDays.get(weekdayLobbyKey())===true;
+    const selection = getWeekdayLobbySelection(db.players,nm,allMode,!!searchQ);
+    const visibleIds = new Set(selection.visible.map(p=>p.id));
+    sortedPlayers = sortedPlayers.filter(({p})=>visibleIds.has(p.id));
+    const bar=document.getElementById('lobbyWeekdayBar');
+    const label=document.getElementById('lobbyWeekdayLabel');
+    const dayButton=document.getElementById('lobbyWeekdayOnly');
+    const allButton=document.getElementById('lobbyWeekdayAll');
+    if(bar&&label&&dayButton&&allButton){
+        bar.hidden=!selection.day;
+        dayButton.disabled=!selection.configured;
+        dayButton.textContent=selection.day?WEEKDAYS[selection.day-1]:'Ziua meciului';
+        const effectiveAll=allMode||!!searchQ||!selection.configured;
+        dayButton.setAttribute('aria-pressed',String(!effectiveAll));
+        allButton.setAttribute('aria-pressed',String(effectiveAll));
+        const preferredCount=db.players.filter(p=>normalizePreferredDays(p.preferredDays).includes(selection.day)).length;
+        label.textContent=searchQ?'Căutare în toți jucătorii, inclusiv invitații.':!selection.configured?'Configurează zilele preferate pentru a activa filtrarea.':`${preferredCount} preferă ${WEEKDAYS[selection.day-1]||'această zi'} · ${selection.filtered.length} în lista zilei (inclusiv răspunsurile existente)`;
+    }
+    // Căutarea include toți jucătorii pentru adăugarea rapidă a invitaților.
     if (searchQ) {
         sortedPlayers = sortedPlayers.filter(({p}) => normalizeSearchStr(p.name).includes(searchQ));
     }
 
-    if (searchQ && !sortedPlayers.length) {
-        container.innerHTML = `<div style="width:100%;text-align:center;padding:14px 0;font-size:.78rem;color:#7d6849;">Niciun jucător găsit pentru „${lobbySearchQuery.trim()}".</div>`;
+    if (!sortedPlayers.length) {
+        const empty=document.createElement('div'); empty.className='weekday-empty';
+        empty.textContent=searchQ?`Niciun jucător găsit pentru „${lobbySearchQuery.trim()}”.`:'Niciun jucător configurat pentru această zi. Selectează „Toți jucătorii” sau configurează preferințele.';
+        container.appendChild(empty);
     }
 
     sortedPlayers.forEach(({p,rate,recentCount})=>{
@@ -2284,11 +2448,13 @@ function renderLobby(){
 
     const cnt = nm.confirmedIds.length;
     const absCnt = nm.absentIds?.length || 0;
-    const pending = db.players.length - cnt - absCnt;
+    // Contorul de răspunsuri restante se referă la grupul afișat, nu la alte zile.
+    const countScope=allMode?db.players:selection.filtered;
+    const pending = countScope.filter(p=>!playerHasLobbyAnswer(p,nm)).length;
     let countText = '';
     if(cnt > 0) countText += `✅ ${cnt} prezenți`;
     if(absCnt > 0) countText += (countText?' · ':'') + `❌ ${absCnt} absenți`;
-    if(pending > 0) countText += (countText?' · ':'') + `⏳ ${pending} fără răspuns`;
+    if(pending > 0) countText += (countText?' · ':'') + `⏳ ${pending} fără răspuns${selection.day&&selection.configured&&!allMode?' în grupul zilei':''}`;
     document.getElementById('lobbyCount').textContent = countText || 'Nimeni nu a răspuns încă.';
 
     // Diagnostic — dacă nu vezi glow-ul de prezență pe niciun chip, uită-te aici:
@@ -2341,11 +2507,14 @@ function openScheduleModal(){
     document.getElementById('scheduleDate').value=nm.date||'';
     document.getElementById('scheduleTime').value=nm.time||'';
     document.getElementById('scheduleLocation').value=nm.location||'';
+    renderScheduleWeekdayPreview();
     document.getElementById('scheduleOverlay').style.display='flex';
 }
 function closeScheduleModal(){document.getElementById('scheduleOverlay').style.display='none';}
 async function saveSchedule(){
+    const oldDate=db.nextMatch.date;
     db.nextMatch.date=document.getElementById('scheduleDate').value||null;
+    if(oldDate!==db.nextMatch.date) lobbyAllDays.delete(weekdayLobbyKey());
     db.nextMatch.time=document.getElementById('scheduleTime').value||null;
     db.nextMatch.location=document.getElementById('scheduleLocation').value.trim()||null;
     renderLobby();closeScheduleModal();
@@ -3840,6 +4009,7 @@ function openModal(id){
     document.getElementById('modalAvatar').style.borderColor = teamColor;
     document.getElementById('modalAvatar').style.color = teamColor;
     document.getElementById('modalPlayerName').textContent = p.name;
+    renderProfileWeekdays(p,true);
 
     // OVR (EA FC) — 1-99, întreg
     const smart = getSmartRating(p);
