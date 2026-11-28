@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261128b';
+const APP_VERSION = '20261128c';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -2458,8 +2458,21 @@ function renderLobby(){
             ? `<span title="${recentCount}/${recentTotal} din ultimele meciuri" style="font-size:.6rem;color:${rate>=0.58?'#1b7a43':rate>=0.33?'#9c4f00':'#b71c1c'};margin-left:3px;">${recentCount}/${recentTotal}</span>`
             : '';
         chip.innerHTML = dotHtml + nameHtml + `<span style="font-size:0.68rem;color:${confirmed?'#5c8aff':absent?'#c62828':'#333'};margin-left:2px;">${getGeneralAvg(p).toFixed(1)}</span>` + rateBadge;
-        // Admin can toggle anyone; players can only toggle themselves
+        // Apăsarea pe card schimbă prezența; creionul deschide profilul existent.
         chip.onclick = () => toggleLobbyPresence(p.id);
+        if (isAdmin()) {
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'lobby-player-edit';
+            editBtn.title = `Editează ${p.name}`;
+            editBtn.setAttribute('aria-label', `Editează ${p.name}`);
+            editBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3a2.1 2.1 0 0 1 3 3L8 17l-4 1 1-4Z"/><path d="m14 5 3 3"/><path d="M4 21h16"/></svg>';
+            editBtn.onclick = (event) => {
+                event.stopPropagation();
+                if (isAdmin()) openModal(p.id);
+            };
+            chip.appendChild(editBtn);
+        }
         container.appendChild(chip);
     });
 

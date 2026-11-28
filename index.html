@@ -517,6 +517,12 @@
         .lobby-players{display:flex;flex-wrap:wrap;gap:8px;}
         .lobby-player-chip{display:flex;align-items:center;gap:8px;background:#faf0dc;border:1px solid #1e2a3a;border-radius:20px;padding:6px 12px 6px 8px;cursor:pointer;transition:all 0.15s;user-select:none;}
         .lobby-player-chip:hover{border-color:#1554b3;background:#e8f0ff;}
+        /* Creion separat: nu schimbă starea de prezență. */
+        .lobby-player-edit{flex:0 0 auto;min-width:28px;width:28px;height:28px;min-height:28px;padding:0;margin:-3px -6px -3px 0;border:1px solid rgba(58,47,31,.22);border-radius:50%;background:#fffaf0;color:#6b5840;cursor:pointer;touch-action:manipulation;}
+        .lobby-player-edit:hover,.lobby-player-edit:focus-visible{background:#dde9ff;color:#1554b3;border-color:#1554b3;filter:none;transform:none;}
+        .lobby-player-edit:focus-visible{outline:2px solid #1554b3;outline-offset:2px;}
+        @media(max-width:640px){.lobby-player-edit{width:36px;height:36px;min-width:36px;min-height:36px;margin:-5px -7px -5px 0;}}
+
         /* Prezență — fundal colorat direct, proporțional cu cât de des a jucat în
            ultimele meciuri (rate). Declarate ÎNAINTE de confirmed/absent, ca starea
            meciului viitor (mai importantă/acțiune imediată) să câștige mereu în
@@ -1955,7 +1961,7 @@
 </div>
 
 <script src="smart-rating.js?v=20260903c"></script>
-<script src="app.js?v=20261128b"></script>
+<script src="app.js?v=20261128c"></script>
 
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic
