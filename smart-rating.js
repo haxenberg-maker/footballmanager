@@ -594,7 +594,7 @@ function eaComputeFormDelta(p, context = {}){
         if (d){ total+=d; signals.push({icon:'📈', label:'Win Rate (ultimele 8 meciuri)', note:`${Math.round(recentWr*100)}% (${played} meciuri jucate din ultimele 8 ale grupului) vs ${Math.round(baseWr*100)}% general`, delta:d}); }
     }
 
-    const teammates = (context.teammates && context.teammates.length) ? context.teammates : getCurrentTeammates(p);
+    const teammates = Array.isArray(context.teammates) ? context.teammates : getCurrentTeammates(p);
     if (teammates.length){
         const chemRaw = getTeamSynergyBonus(p.name, teammates);
         const d = Math.round(Math.max(-EA_FORM_CHEM_CAP, Math.min(EA_FORM_CHEM_CAP, chemRaw * EA_FORM_CHEM_SCALE)));
@@ -694,7 +694,12 @@ function getSmartRating(p, context = {}){
  * panou, și ce se salvează în DB — nu mai există liste separate.
  * ═══════════════════════════════════════════════════════════════════
  */
+// Separate weights: affect team generation only, never individual OVR.
+const ARENA_BALANCE_DEFAULTS = {rating:2.4,positions:5,attributes:1,chemistry:8,rivalry:6};
+const arenaBalanceWeights = {...ARENA_BALANCE_DEFAULTS};
+const ARENA_BALANCE_FIELDS = Object.entries({rating:['Diferență de OVR',5],positions:['Distribuție poziții',15],attributes:['Diferențe de atribute',5],chemistry:['Chimie istorică',20],rivalry:['Rivalități (doar modul activ)',20]}).map(([k,[label,max]])=>({key:'balance_v2_'+k,group:'⚖️ Echilibrare echipe (nu modifică OVR)',label,unit:'×',min:0,max,step:.1,default:ARENA_BALANCE_DEFAULTS[k],get:()=>arenaBalanceWeights[k],set:v=>{arenaBalanceWeights[k]=Math.max(0,Math.min(max,Number.isFinite(v)?v:ARENA_BALANCE_DEFAULTS[k]));}}));
 const ALGO_FIELDS = [
+    ...ARENA_BALANCE_FIELDS,
     // ── Base OVR — Bonus din Tag-uri ──
     { key:'ea_tag_bonus_cap', group:'🏷️ Bonus Tag-uri (Base OVR)',
       label:'Cât poate un tag să tragă un atribut', unit:'OVR',

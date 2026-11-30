@@ -7,7 +7,7 @@
 <title>Setări · Arena Friends FC</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="smart-rating.js?v=20260903c"></script>
+<script src="smart-rating.js?v=20261130b"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-height:100vh;}
@@ -1150,9 +1150,8 @@ async function savePlayerName(id){
     const el=document.getElementById('editname-'+id);if(!el)return;
     const name=el.value.trim();if(!name)return;
     const p=db.players.find(x=>x.id==id);if(!p)return;
-    p.name=name;
-    try{await sb.from('players').update({name}).eq('id',id);showToast('✅ '+name+' salvat!');}
-    catch(e){showToast('⚠️ '+e.message);}
+    try{const {data,error}=await sb.from('players').update({name}).eq('id',id).select('id,name').single();if(error)throw error;p.name=data.name;el.value=data.name;showToast('✅ '+data.name+' salvat!');}
+    catch(e){el.value=p.name;showToast('⚠️ '+e.message);}
 }
 
 async function deletePlayer(id){
@@ -1237,8 +1236,7 @@ function buildAlgorithmPanel(){
     `).join('') + `
         <div style="grid-column:1/-1;font-size:.65rem;color:#555;margin-top:10px;line-height:1.5;padding-top:10px;border-top:1px dashed #2a2d3a;">
             Atributele de bază (PAC/SHO/PAS/DRI/DEF/PHY) se setează manual per jucător, cu +/− direct din
-            modalul lui (în app). Tot ce vezi mai sus e Form Rating + bonus de Tag-uri — modificatorul de
-            moment peste valoarea de bază.
+            modalul lui (în app). Ponderile din grupul Echilibrare echipe nu schimbă ratingul individual. Celelalte setări controlează Form Rating și bonusul de tag-uri.
         </div>`;
     document.getElementById('weightsList').innerHTML=html;
 }
@@ -1336,7 +1334,7 @@ function closeAlgoPreview(revert){
 
 async function commitAlgorithmSave(){
     try{
-        await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(),{onConflict:'key'});
+        const {error}=await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(),{onConflict:'key'});if(error)throw error;
         _algoSnapshot=snapshotAlgoFields();
         closeAlgoPreview(false);
         showToast('✅ Algoritm salvat în baza de date!');
@@ -1345,9 +1343,9 @@ async function commitAlgorithmSave(){
 async function resetAlgorithm(){
     resetAlgoFieldsToDefaults();
     try{
-        await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(),{onConflict:'key'});
+        const {error}=await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(),{onConflict:'key'});if(error)throw error;
         _algoSnapshot=snapshotAlgoFields();
-    }catch(e){console.warn(e);}
+    }catch(e){if(_algoSnapshot)restoreAlgoFieldsSnapshot(_algoSnapshot);buildAlgorithmPanel();showToast('⚠️ '+e.message);return;}
     buildAlgorithmPanel();showToast('↺ Algoritm resetat!');
 }
 

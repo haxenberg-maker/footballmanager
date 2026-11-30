@@ -1,0 +1,70 @@
+/* Arena Balance v2 — independent of DOM and database. Inputs are immutable snapshots. */
+const ArenaBalance = (()=>{
+ const spread=a=>a.length?Math.max(...a)-Math.min(...a):0;
+ const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
+ const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+ const key=(a,b)=>JSON.stringify([String(a),String(b)].sort());
+ function evaluate(teams,pairs={},options={}){
+  const weights={rating:2.4,positions:5,attributes:1.0,chemistry:8,rivalry:6,...options.weights};
+  const stats=teams.map(t=>{
+   const roles={GK:0,DEF:0,MID:0,FWD:0};t.forEach(p=>{if(p.group in roles)roles[p.group]++;});
+   const field=t.filter(p=>p.group!=='GK');
+   const attrs=['PAC','SHO','PAS','DRI','DEF','PHY'].map(k=>field.length?avg(field.map(p=>p.attrs[k]??40)):null);
+   let known=0,chem=0,bad=0,rivals=0;
+   for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++){
+    const pair=pairs[key(t[i].id,t[j].id)]; if(!pair)continue;
+    if(pair.games>=4){known++;chem+=pair.chem;if(pair.chem<.4)bad++;}
+    if(pair.rival)rivals++;
+   }
+   const possible=t.length*(t.length-1)/2;
+   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,known,chem:known?chem/known:.5,bad,rivals,possible};
+  });
+  const empty=stats.filter(t=>!t.n).length;
+  const sizeGap=spread(stats.map(t=>t.n)), ratingGap=spread(stats.filter(t=>t.n).map(t=>t.ovr));
+  const gks=stats.map(t=>t.roles.GK),gkTotal=gks.reduce((s,n)=>s+n,0),gkGap=spread(gks);
+  const gkExcess=Math.max(0,gkGap-1),missingGK=gks.filter(n=>!n).length;
+  const roleGap=['DEF','MID','FWD'].reduce((s,k)=>s+Math.max(0,spread(stats.map(t=>t.roles[k]))-1),0);
+  const attrGaps=Array.from({length:6},(_,i)=>spread(stats.map(t=>t.attrs[i]).filter(x=>x!==null)));
+  const attrGap=avg(attrGaps), maxAttrGap=Math.max(...attrGaps);
+  const chemGap=spread(stats.map(t=>t.chem));
+  const bad=stats.reduce((s,t)=>s+t.bad,0), rivals=stats.reduce((s,t)=>s+t.rivals,0), possible=stats.reduce((s,t)=>s+t.possible,0);
+  const rivalryRatio=possible?rivals/possible:0;
+  const penalties={rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,chemistry:(chemGap+(possible?bad/possible:0))*weights.chemistry,rivalry:options.rivalry?rivalryRatio*weights.rivalry:0,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
+  const cost=Object.values(penalties).reduce((s,n)=>s+n,0);
+  return {stats,score:clamp(Math.round(100-cost),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,chemGap,bad,rivals,empty,penalties};
+ }
+ function shuffle(a,rng){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+ function generate(players,count,pairs={},options={},rng=Math.random){
+  if(![2,3,4].includes(count)||players.length<count)throw Error('Nu sunt suficienți jucători pentru formatul selectat.');
+  if(new Set(players.map(p=>String(p.id))).size!==players.length)throw Error('ID-uri duplicate în lot.');
+  const mode=options.mode||'smart', opts={...options,weights:{...options.weights}};
+  if(mode==='roles')opts.weights.positions=(opts.weights.positions??5)*2;
+  let best=null, bestQ=null;
+  const starts=players.length>28?5:12, iterations=players.length>28?10:18;
+  // Every team has a fixed capacity. Keepers are assigned first, one per team before a second.
+  for(let trial=0;trial<starts;trial++){
+   const caps=Array.from({length:count},(_,i)=>Math.floor(players.length/count)+(i<players.length%count?1:0));
+   const teams=Array.from({length:count},()=>[]);
+   const ordered=mode==='surprise'||trial>0?shuffle(players,rng):[...players].sort((a,b)=>b.rating-a.rating);
+   const keepers=ordered.filter(p=>p.group==='GK'),field=ordered.filter(p=>p.group!=='GK');
+   keepers.forEach(p=>{const indexes=teams.map((t,i)=>i).filter(i=>teams[i].length<caps[i]);indexes.sort((a,b)=>teams[a].length-teams[b].length||avg(teams[a].map(x=>x.rating))-avg(teams[b].map(x=>x.rating)));teams[indexes[0]].push(p);});
+   field.forEach(p=>{const indexes=teams.map((t,i)=>i).filter(i=>teams[i].length<caps[i]);indexes.sort((a,b)=>teams[a].reduce((s,x)=>s+x.rating,0)-teams[b].reduce((s,x)=>s+x.rating,0));teams[indexes[0]].push(p);});
+   let q=evaluate(teams,pairs,opts);
+   // Random mode is a bounded shuffle; still optimizes a few swaps, not blind random.
+   const limit=mode==='surprise'?Math.min(5,iterations):iterations;
+   for(let step=0;step<limit;step++){
+    let move=null, candidate=q;
+    for(let a=0;a<count;a++)for(let b=a+1;b<count;b++)for(let i=0;i<teams[a].length;i++)for(let j=0;j<teams[b].length;j++){
+     const x=teams[a][i],y=teams[b][j];teams[a][i]=y;teams[b][j]=x;
+     const test=evaluate(teams,pairs,opts);teams[a][i]=x;teams[b][j]=y;
+     if(test.gkExcess<candidate.gkExcess || (test.gkExcess===candidate.gkExcess && test.cost<candidate.cost-1e-8)){candidate=test;move=[a,b,i,j];}
+    }
+    if(!move)break;const [a,b,i,j]=move;[teams[a][i],teams[b][j]]=[teams[b][j],teams[a][i]];q=candidate;
+   }
+   if(!bestQ||q.gkExcess<bestQ.gkExcess||(q.gkExcess===bestQ.gkExcess&&q.cost<bestQ.cost)){best=teams.map(t=>[...t]);bestQ=q;}
+  }
+  return {teams:best,quality:evaluate(best,pairs,options)};
+ }
+ function shares(stats){const mean=avg(stats.map(t=>t.n));const powers=stats.map(t=>Math.exp((t.ovr+7*(t.n-mean))/15));const total=powers.reduce((s,n)=>s+n,0);const raw=powers.map(x=>100*x/total), out=raw.map(Math.floor);let rest=100-out.reduce((s,n)=>s+n,0);raw.map((x,i)=>({i,f:x-out[i]})).sort((a,b)=>b.f-a.f).slice(0,rest).forEach(x=>out[x.i]++);return out;}
+ return {evaluate,generate,shares,key};
+})();

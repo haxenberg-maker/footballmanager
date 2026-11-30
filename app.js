@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261130a';
+const APP_VERSION = '20261130b';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -1664,11 +1664,11 @@ function updateTeamStats(){
     ['orange','green'].forEach(team=>{
         const pl = team==='orange' ? oPlayers : gPlayers;
         const n = pl.length;
-        const tot = pl.reduce((s,p)=>s+getSmartRating(p),0);
+        const tot = pl.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0);
         const avg = n ? (tot/n).toFixed(1) : '—';
         document.getElementById(`avg-${team}`).textContent=`★ ${avg}`;
         document.getElementById(`count-${team}`).textContent=`${n} jucători`;
-        document.getElementById(`bar-${team}`).style.width=(n?Math.min((tot/n)/10*100,100):0)+'%';
+        document.getElementById(`bar-${team}`).style.width=(n?Math.min((tot/n)/99*100,100):0)+'%';
     });
     const bPlayers = db.players.filter(p=>p.status==='bench');
     document.getElementById('count-bench').textContent=`${bPlayers.length} jucători`;
@@ -1678,14 +1678,14 @@ function updateTeamStats(){
     const countWhiteEl = document.getElementById('count-white');
     if(countWhiteEl) countWhiteEl.textContent = `${wPlayers.length} jucători`;
     if(teamFormat===4 && wPlayers.length > 0){
-        const wTot = wPlayers.reduce((s,p)=>s+getSmartRating(p),0);
+        const wTot = wPlayers.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0);
         const wAvg = (wTot/wPlayers.length).toFixed(1);
         const avgElW = document.getElementById('avg-white');
         const barElW = document.getElementById('bar-white');
         const balElW = document.getElementById('balance-white');
         if(avgElW) avgElW.textContent = `★ ${wAvg}`;
-        if(barElW) barElW.style.width = Math.min((wTot/wPlayers.length)/10*100,100)+'%';
-        if(balElW){ const w=analyzeTeamBalance(wPlayers); balElW.className='team-balance-indicator'; balElW.innerHTML=w.map(x=>`<div class="${x.cls}" style="margin-bottom:1px;">${x.msg}</div>`).join(''); }
+        if(barElW) barElW.style.width = Math.min((wTot/wPlayers.length)/99*100,100)+'%';
+        if(balElW){ const w=[]; balElW.className='team-balance-indicator'; balElW.innerHTML=w.map(x=>`<div class="${x.cls}" style="margin-bottom:1px;">${x.msg}</div>`).join(''); }
     } else {
         const avgElW = document.getElementById('avg-white');
         const balElW = document.getElementById('balance-white');
@@ -1694,14 +1694,14 @@ function updateTeamStats(){
     }
     // Show bench rating when 3-team mode
     if(threeTeamMode && bPlayers.length > 0){
-        const bTot = bPlayers.reduce((s,p)=>s+getSmartRating(p),0);
+        const bTot = bPlayers.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0);
         const bAvg = (bTot/bPlayers.length).toFixed(1);
         const avgEl = document.getElementById('avg-bench');
         const barEl = document.getElementById('bar-bench');
         const balEl = document.getElementById('balance-bench');
         if(avgEl) avgEl.textContent=`★ ${bAvg}`;
-        if(barEl) barEl.style.width=Math.min((bTot/bPlayers.length)/10*100,100)+'%';
-        if(balEl){const w=analyzeTeamBalance(bPlayers);balEl.className='team-balance-indicator';balEl.innerHTML=w.map(x=>`<div class="${x.cls}" style="margin-bottom:1px;">${x.msg}</div>`).join('');}
+        if(barEl) barEl.style.width=Math.min((bTot/bPlayers.length)/99*100,100)+'%';
+        if(balEl){const w=[];balEl.className='team-balance-indicator';balEl.innerHTML=w.map(x=>`<div class="${x.cls}" style="margin-bottom:1px;">${x.msg}</div>`).join('');}
     } else {
         const balEl=document.getElementById('balance-bench');
         if(balEl){balEl.className='team-balance-indicator';balEl.innerHTML='';}
@@ -1710,7 +1710,7 @@ function updateTeamStats(){
     // Team balance indicators
     function renderBalance(elId, players){
         const el=document.getElementById(elId);if(!el)return;
-        const warnings=analyzeTeamBalance(players);
+        const warnings=[];
         el.className='team-balance-indicator';
         el.style.display='';
         el.innerHTML=warnings.map(w=>`<div class="${w.cls}" style="margin-bottom:1px;">${w.msg}</div>`).join('');
@@ -1735,7 +1735,7 @@ function updateTeamStats(){
         document.getElementById('probBarGreen').style.width   = gPct + '%';
         document.getElementById('avgLabelOrange').textContent = `★ ${oAvg} (${oPlayers.length} juc.)`;
         document.getElementById('avgLabelGreen').textContent  = `★ ${gAvg} (${gPlayers.length} juc.)`;
-        if (banner) banner.style.display = 'block';
+        if (banner) banner.style.display = 'none';
     } else {
         if (banner) banner.style.display = 'none';
     }
@@ -2562,31 +2562,7 @@ async function clearSchedule(){
     renderLobby();closeScheduleModal();
     try{await dbSaveNextMatch();showToast('🗑️ Meci șters.');}catch(e){showToast('⚠️ '+e.message);}
 }
-function formTeamsFromLobby(){
-    const confirmed = db.players.filter(p => db.nextMatch.confirmedIds.includes(p.id));
-    if(confirmed.length < 2){ showToast('⚠️ Minim 2 jucători confirmați!'); return; }
-    db.players.forEach(p => {
-        if(p.status === 'orange' || p.status === 'green') p.status = 'bench';
-    });
-    // ── EGALITATE NUMĂR JUCĂTORI — prioritate maximă ───────────────
-    const sorted = [...confirmed].sort((a,b) => getSmartRating(b) - getSmartRating(a));
-    const maxSize = Math.ceil(sorted.length / 2);
-    const oArr = [], gArr = [];
-    let oSum = 0, gSum = 0;
-    sorted.forEach(p => {
-        const r = getSmartRating(p);
-        const oFull = oArr.length >= maxSize;
-        const gFull = gArr.length >= maxSize;
-        if      (oFull)        { p.status='green';  gArr.push(p); gSum+=r; }
-        else if (gFull)        { p.status='orange'; oArr.push(p); oSum+=r; }
-        else if (oSum <= gSum) { p.status='orange'; oArr.push(p); oSum+=r; }
-        else                   { p.status='green';  gArr.push(p); gSum+=r; }
-    });
-    render();
-    Promise.all(db.players.filter(p=>['orange','green'].includes(p.status)).map(p=>dbUpdatePlayer(p)))
-        .catch(e => showToast('⚠️ '+e.message));
-    showToast(`⚡ Echipe formate: ${oArr.length} vs ${gArr.length} jucători!`);
-}
+function formTeamsFromLobby(){doBalance('smart');}
 
 function addNewPlayer(){
     const name=prompt('Numele jucătorului nou:');if(!name||!name.trim())return;
@@ -3033,7 +3009,7 @@ function computeWinChanceData(){
     const teams = slots.map(slot => {
         const players = db.players.filter(p => p.status === slot.key);
         const n = players.length;
-        const ovrAvg = n ? players.reduce((s,p)=>s+getSmartRating(p),0)/n : 0;
+        const ovrAvg = n ? players.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0)/n : 0;
         // Medie atribute pe echipă, cu portarii MAPAȚI corect (nu ignorați):
         // outfield → Atac=(PAC+SHO)/2, Mijloc/Pasă=(PAS+DRI)/2, Apărare=DEF, Fizic=PHY.
         // portar    → Atac=0 (nu marchează goluri), Mijloc/Pasă=KIC (degajări/distribuție),
@@ -3063,24 +3039,15 @@ function computeWinChanceData(){
     if (teams.length < 2) return null;
 
     // Șanse de câștig — proporțional cu media OVR a echipei (ca la banner-ul vechi).
-    const totalOvr = teams.reduce((s,t)=>s+t.ovrAvg,0) || 1;
-    let running = 0;
-    teams.forEach((t,i)=>{
-        if (i < teams.length-1){ t.pct = Math.round((t.ovrAvg/totalOvr)*100); running += t.pct; }
-        else { t.pct = 100 - running; } // ultima echipă ia restul, ca suma să fie exact 100
-    });
+    const shares=ArenaBalance.shares(teams.map(t=>({ovr:t.ovrAvg,n:t.n})));teams.forEach((t,i)=>t.pct=shares[i]);
 
     // Match Balance Score — deviația standard a procentelor față de idealul 100/N.
     // Cu cât e mai aproape de 0, cu atât meciul e mai echilibrat.
     const idealPct = 100/teams.length;
     const variance = teams.reduce((s,t)=>s+Math.pow(t.pct-idealPct,2),0)/teams.length;
     const stdDev = Math.sqrt(variance);
-    let balanceLabel, balanceColor;
-    if (stdDev < 3)       { balanceLabel='🟢 Foarte echilibrat'; balanceColor='#2e7d32'; }
-    else if (stdDev < 7)  { balanceLabel='🟡 Echilibrat';        balanceColor='#8a6800'; }
-    else if (stdDev < 13) { balanceLabel='🟠 Moderat';           balanceColor='#c76a00'; }
-    else                  { balanceLabel='🔴 Dezechilibrat';     balanceColor='#c62828'; }
-
+    const snap=arenaBalanceSnapshot(),q=ArenaBalance.evaluate(arenaBalanceCurrent(snap),snap.pairs,arenaBalanceOptions());
+    const balanceLabel=arenaBalanceLabel(q),balanceColor=q.score>=85?'#2e7d32':q.score>=70?'#8a6800':'#c62828';
     return { teams, stdDev, balanceLabel, balanceColor };
 }
 
@@ -3148,13 +3115,13 @@ function openWinChanceModal(){
     overlay.innerHTML = `
         <div class="win-modal" style="position:relative;">
             <button class="win-modal-close" onclick="this.closest('.win-modal-overlay').remove()">✕</button>
-            <div class="win-modal-title">🎲 Șansă de Câștig</div>
-            <div class="win-modal-sub">${teams.length} echipe · calculat din OVR mediu (Smart Rating)</div>
+            <div class="win-modal-title">🎲 Forță estimată</div>
+            <div class="win-modal-sub">${teams.length} echipe · indicator orientativ din OVR neutru și număr de jucători, nu probabilitate de victorie</div>
             ${bodyHtml}
             <div class="wm-balance-row">
                 <span class="wm-balance-label">Echilibru Meci</span>
                 <span class="wm-balance-badge" style="background:${balanceColor};">${balanceLabel}</span>
-                <span style="font-size:.6rem;color:#9c7a4a;">(σ ${stdDev.toFixed(1)}%)</span>
+                
             </div>
             ${attrsHtml}
         </div>`;
@@ -3674,7 +3641,7 @@ function closeAlgoPreview(revert){
 
 async function commitAlgorithmSave(){
     try{
-        await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(), {onConflict:'key'});
+        const {error}=await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(), {onConflict:'key'});if(error)throw error;
         _algoSnapshot = snapshotAlgoFields();
         closeAlgoPreview(false);
         showToast('✅ Algoritm salvat în baza de date!');
@@ -3685,9 +3652,9 @@ async function commitAlgorithmSave(){
 async function resetAlgorithm(){
     resetAlgoFieldsToDefaults();
     try{
-        await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(), {onConflict:'key'});
+        const {error}=await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(), {onConflict:'key'});if(error)throw error;
         _algoSnapshot = snapshotAlgoFields();
-    }catch(e){ console.warn('reset algo error:',e.message); }
+    }catch(e){ if(_algoSnapshot)restoreAlgoFieldsSnapshot(_algoSnapshot);buildAlgorithmPanel();showToast('⚠️ '+e.message);return; }
     buildAlgorithmPanel();
     render();
     showToast('↺ Algoritm resetat!');
@@ -5507,7 +5474,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('#arenaMoreMenu,#aren
 function arenaOpenLive(){localStorage.setItem('live_nm_slot',String(db.activeMatch));window.location.href='live.html?nm='+db.activeMatch;}
 function arenaStartMatch(){if(window._isLive){arenaOpenLive();return;}openStartMatch();}
 function arenaResetPresence(){if(window._isLive){showToast('⚠️ Meciul este live.');return;}if(arenaAttendanceBusy||arenaMoveBusy)return;resetPrezenta();}
-function arenaQuickTwoTeams(){if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy)return;if(db.nextMatch.confirmedIds.length<2){showToast('⚠️ Minim 2 jucători confirmați!');return;}if(teamFormat!==2){showToast('Selectează formatul de 2 echipe înainte.');return;}formTeamsFromLobby();}
+function arenaQuickTwoTeams(){if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy)return;if(db.nextMatch.confirmedIds.length<2){showToast('⚠️ Minim 2 jucători confirmați!');return;}formTeamsFromLobby();}
 function arenaTeamLabel(k){return k==='active'?'Disponibili':k==='bench'&&teamFormat===2?'Bancă':teamNames[k]||k;}
 function arenaTeamKeys(){return ['orange','green','bench',...(teamFormat===4?['white']:[]),'active'];}
 function arenaRenderTeamNav(){
@@ -5785,10 +5752,10 @@ let scenarios = {1:null, 2:null, 3:null};
 function getEligiblePlayers(){
     const confirmed = db.nextMatch?.confirmedIds || [];
     if(confirmed.length > 0){
-        return db.players.filter(p => confirmed.includes(p.id));
+        return db.players.filter(p => confirmed.some(id=>String(id)===String(p.id)));
     }
     // Fallback: jucători bench/orange/green (activi în dashboard)
-    return db.players.filter(p => ['bench','orange','green'].includes(p.status));
+    return db.players.filter(p => ['bench','orange','green','white'].includes(p.status));
 }
 
 // Copiază în clipboard lista alfabetică a jucătorilor confirmați/activi,
@@ -5984,243 +5951,77 @@ function refinePositionBalance(oArr, gArr, getRating) {
 
 // Întreabă pe ce format se joacă înainte de a echilibra (Smart / Rating General) —
 // la 10 la 10 aplicăm și rafinarea pe posturi, la 6/7 la 7 nu (nu are sens).
-function askFormatThenBalance(mode) {
-    if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy){showToast('⚠️ Echipele nu pot fi modificate acum.');return;}
-    document.getElementById('balancePopup').classList.remove('show');
-    const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
-    overlay.innerHTML = `<div style="background:#f5e9d4;border-radius:14px;padding:20px;max-width:320px;width:100%;">
-        <h3 style="margin:0 0 6px;font-family:'Bebas Neue',sans-serif;letter-spacing:2px;color:#7d6849;">⚽ Pe ce format jucați?</h3>
-        <div style="font-size:.72rem;color:#7d6849;margin-bottom:14px;">La 10 la 10 echilibrez și pe posturi (portar / fundaș / mijlocaș / atacant). La 6 la 6 sau 7 la 7 nu e nevoie.</div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-            <button data-fmt="6"  style="padding:11px;border-radius:9px;background:#fffaf0;border:1px solid #dcc89a;color:#3a2f1f;font-weight:700;cursor:pointer;">6 la 6</button>
-            <button data-fmt="7"  style="padding:11px;border-radius:9px;background:#fffaf0;border:1px solid #dcc89a;color:#3a2f1f;font-weight:700;cursor:pointer;">7 la 7</button>
-            <button data-fmt="10" style="padding:11px;border-radius:9px;background:#fffaf0;border:1px solid #dcc89a;color:#3a2f1f;font-weight:700;cursor:pointer;">10 la 10 <span style="font-size:.65rem;color:#7d6849;">(și pe posturi)</span></button>
-        </div>
-        <button id="fmtCancelBtn" style="margin-top:12px;width:100%;padding:9px;border-radius:9px;background:rgba(198,40,40,.1);border:1px solid #c62828;color:#b71c1c;font-weight:700;cursor:pointer;">Anulează</button>
-    </div>`;
-    overlay.querySelectorAll('button[data-fmt]').forEach(btn => {
-        btn.onclick = () => { overlay.remove(); doBalance(mode, btn.dataset.fmt); };
-    });
-    overlay.querySelector('#fmtCancelBtn').onclick = () => overlay.remove();
-    document.body.appendChild(overlay);
+// ── Unified balancing: preview only until explicit application ──
+let arenaBalanceDraft=null;
+function arenaBalanceSlots(){return ['orange','green','bench','white'].slice(0,teamFormat);}
+function arenaBalanceOptions(){return {weights:{...arenaBalanceWeights},rivalry:!!document.getElementById('rivalryModeToggle')?.checked};}
+function arenaBalancePlayers(){
+    const nm=db.nextMatch||{};
+    const confirmed=new Set((nm.confirmedIds||[]).map(String));
+    const absent=new Set((nm.absentIds||[]).map(String));
+    return db.players.filter(p=>!absent.has(String(p.id))&&(confirmed.size||nm.date?confirmed.has(String(p.id)):arenaBalanceSlots().includes(p.status)||p.status==='bench'));
 }
-
-function doBalance(mode, format) {
-    if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy){showToast('⚠️ Echipele nu pot fi modificate acum.');return;}
-    document.getElementById('balancePopup').classList.remove('show');
-    const eligible = getEligiblePlayers();
-    const active = eligible.length >= 2
-        ? eligible
-        : db.players.filter(p => p.status === 'orange' || p.status === 'green' || p.status === 'bench');
-    if (active.length < 2) { showToast('⚠️ Minim 2 jucători confirmați!'); return; }
-    active.forEach(p => { if (p.status === 'active') p.status = 'bench'; });
-
-    // La 10 la 10 contează și distribuția pe posturi (portar/fundaș/mijlocaș/atacant);
-    // la 6 la 6 / 7 la 7, per cererea ta, nu mai e nevoie.
-    const usePositionBalance = format === '10';
-
-    // Pre-compute anti-synergy + nemesis pairs once per balance call
-    _antiSynergyPairs = getAntiSynergyPairs();
-    _nemesisPairs = getNemesisPairs();
-    const rivalryToggle = document.getElementById('rivalryModeToggle');
-    rivalryMode = !!(rivalryToggle && rivalryToggle.checked);
-
-    // Boost de Win Rate folosit STRICT la decizia de plasare (nu la ce se
-    // AFIȘEAZĂ — vezi explicația mai jos, la ramura SMART/GENERAL). Pe scala
-    // OVR 1-99, ±0.5 deviație de win rate → până la ±BALANCE_WINRATE_BOOST_SCALE
-    // puncte OVR suplimentare doar pentru sortare/plasare.
-    const BALANCE_WINRATE_BOOST_SCALE = 24; // ×0.5 (deviație maximă) = ±12 OVR
-
-    // ── 3-team mode ───────────────────────────────────────────────
-    if (threeTeamMode) {
-        // Același boost de Win Rate ca la 2 echipe — vezi explicația de mai jos,
-        // la BALANCE_WINRATE_BOOST_SCALE din ramura SMART/GENERAL.
-        const getRatingT = (p) => {
-            if (mode==='smart') return getSmartRating(p) + (getWinrateShrunk(p)-0.5)*BALANCE_WINRATE_BOOST_SCALE;
-            if (mode==='roles'||mode==='surprise') return getSmartRating(p);
-            return getGeneralAvg(p);
-        };
-        const sorted3 = mode === 'surprise'
-            ? [...active].sort(() => Math.random() - .5)
-            : [...active].sort((a,b) => getRatingT(b) - getRatingT(a));
-        const teams3 = ['orange','green','bench'];
-        const arrs3  = [[],[],[]];
-        const sizes3 = [0,0,0];
-        const sums3  = [0,0,0];
-        const maxS3  = Math.ceil(active.length/3);
-        sorted3.forEach(p => {
-            const r = getRatingT(p);
-            const plainRating = getSmartRating(p);
-            let best = -1, bestScore = Infinity;
-            for (let i = 0; i < 3; i++) {
-                if (sizes3[i] >= maxS3) continue;
-                // Rating cu context de sinergie (doar 'smart') — înainte lipsea la 3
-                // echipe, deci coechipierii cu chimie bună nu erau deloc favorizați.
-                // synergyDelta > 0 înseamnă chimie bună cu echipa asta -> scade costul.
-                const synergyDelta = (mode==='smart') ? (getSmartRating(p, {teammates: arrs3[i]}) - plainRating) : 0;
-                const antiPen = countAntiSynergyInTeam([...arrs3[i], p]) * 0.3;
-                const nemWeight = rivalryMode ? 0.6 : 0.15;
-                const nemPen = countNemesisAsTeammates([...arrs3[i], p]) * nemWeight;
-                const otherArrs = [0,1,2].filter(x => x!==i).map(x => arrs3[x]);
-                const spectacle = nemesisSpectacleBonus([...arrs3[i], p], otherArrs);
-                const score = sums3[i] + antiPen + nemPen + spectacle - synergyDelta*0.4;
-                if (score < bestScore) { bestScore = score; best = i; }
-            }
-            if (best === -1) best = sizes3.indexOf(Math.min(...sizes3));
-            p.status = teams3[best]; arrs3[best].push(p); sizes3[best]++; sums3[best] += r;
-        });
-        render();
-        Promise.all(active.map(p => dbUpdatePlayer(p))).catch(e => showToast('⚠️ '+e.message));
-        const [a3,b3,c3] = [0,1,2].map(i => arrs3[i].length);
-        showToast(`⚖️ ${teamNames.orange}:${a3} · ${teamNames.green}:${b3} · ${teamNames.bench||'E3'}:${c3}`);
-        const report3 = buildBalanceReport(arrs3[0], arrs3[1], mode, arrs3[2]);
-        _showImbalanceAlert(report3);
-        return;
-    }
-
-    const maxSize = Math.ceil(active.length / 2);
-
-    // ── SURPRISE mode ─────────────────────────────────────────────
-    if (mode === 'surprise') {
-        const shuffled = [...active].sort(() => Math.random() - 0.5);
-        const oT = [], gT = [];
-        let oSum = 0, gSum = 0;
-        shuffled.forEach(p => {
-            const r = getSmartRating(p);
-            const oFull = oT.length >= maxSize, gFull = gT.length >= maxSize;
-            const oAnti = !oFull ? countAntiSynergyInTeam([...oT, p]) : 999;
-            const gAnti = !gFull ? countAntiSynergyInTeam([...gT, p]) : 999;
-            if (!oFull && (gFull || (oAnti <= gAnti && oSum <= gSum))) {
-                p.status = 'orange'; oT.push(p); oSum += r;
-            } else {
-                p.status = 'green'; gT.push(p); gSum += r;
-            }
-        });
-        render();
-        Promise.all(active.map(p => dbUpdatePlayer(p))).catch(e => showToast('⚠️ '+e.message));
-        showToast('🎰 Surprise! Echipe random echilibrate!');
-        const reportS = buildBalanceReport(oT, gT, 'surprise');
-        _showImbalanceAlert(reportS);
-        return;
-    }
-
-    // ── ROLES mode ────────────────────────────────────────────────
-    if (mode === 'roles') {
-        const groupOrder = ['GK','DEF','MID','FWD'];
-        const oArr = [], gArr = [];
-        let oSum = 0, gSum = 0;
-        const byGroup = {}; groupOrder.forEach(g => byGroup[g] = []);
-        const noGroup = [];
-        [...active].sort((a,b) => getSmartRating(b)-getSmartRating(a)).forEach(p => {
-            const grp = getPlayerPrimaryGroup(p);
-            if (grp && byGroup[grp]) byGroup[grp].push(p); else noGroup.push(p);
-        });
-        const assignR = (p) => {
-            const r = getSmartRating(p);
-            const oFull = oArr.length >= maxSize, gFull = gArr.length >= maxSize;
-            const nemWeight = rivalryMode ? 2 : 1; // la roluri comparăm perechi întregi (fără *0.3), doar scalăm nemesis mai tare în Mod Rivalitate
-            const oAnti = !oFull ? countAntiSynergyInTeam([...oArr, p]) + countNemesisAsTeammates([...oArr, p])*nemWeight : 999;
-            const gAnti = !gFull ? countAntiSynergyInTeam([...gArr, p]) + countNemesisAsTeammates([...gArr, p])*nemWeight : 999;
-            if (!oFull && (gFull || oAnti < gAnti || (oAnti === gAnti && oSum <= gSum))) {
-                p.status = 'orange'; oArr.push(p); oSum += r;
-            } else {
-                p.status = 'green'; gArr.push(p); gSum += r;
-            }
-        };
-        groupOrder.forEach(grp => {
-            byGroup[grp].sort((a,b) => getSmartRating(b)-getSmartRating(a)).forEach(p => {
-                const oHas = oArr.filter(x => getPlayerPrimaryGroup(x)===grp).length;
-                const gHas = gArr.filter(x => getPlayerPrimaryGroup(x)===grp).length;
-                if (oHas <= gHas && oArr.length < maxSize) { p.status='orange'; oArr.push(p); oSum+=getSmartRating(p); }
-                else if (gArr.length < maxSize) { p.status='green'; gArr.push(p); gSum+=getSmartRating(p); }
-                else assignR(p);
-            });
-        });
-        // Jucători fără poziție primary: verifică secondary ca rezervă pentru fine-tuning
-        noGroup.sort((a,b) => {
-            const aSec = getPlayerSecondaryPos(a), bSec = getPlayerSecondaryPos(b);
-            return (bSec?1:0) - (aSec?1:0); // cei cu secondary definit întâi (informativ, nu strict necesar)
-        }).forEach(p => assignR(p));
-        render();
-        Promise.all(active.map(p => dbUpdatePlayer(p))).catch(e => showToast('⚠️ '+e.message));
-        const oGK = oArr.filter(x=>getPlayerPrimaryGroup(x)==='GK').length;
-        const gGK = gArr.filter(x=>getPlayerPrimaryGroup(x)==='GK').length;
-        showToast(`🎭 Balans Pozitii: ${oArr.length} vs ${gArr.length} · 🧤${oGK}-${gGK}`);
-        const reportR = buildBalanceReport(oArr, gArr, 'roles');
-        _showImbalanceAlert(reportR);
-        return;
-    }
-
-    // ── SMART / GENERAL mode ──────────────────────────────────────
-    // getRating = scorul folosit STRICT pentru decizia de plasare (sortare,
-    // sumele pe care greedy/2-opt încearcă să le egaleze). Pentru 'smart',
-    // adăugăm un bonus suplimentar de Win Rate PESTE ce e deja reprezentat
-    // în OVR (via Form Rating) — motivul: dacă mai mulți jucători cu WR mare
-    // (dar OVR mic per total) ajung în aceeași echipă, suma "pare"
-    // echilibrată pentru că WR-ul e diluat de restul atributelor, deși
-    // echipa aia e de fapt mult mai puternică în practică. Boost-ul ăsta
-    // NU schimbă ce vede jucătorul ca OVR — doar cum decide algoritmul
-    // (vezi BALANCE_WINRATE_BOOST_SCALE, definit mai sus în funcție).
-    const getRating = (p, ctx={}) => {
-        if (mode !== 'smart') return getGeneralAvg(p);
-        const base = getSmartRating(p, ctx);
-        const wrDelta = (getWinrateShrunk(p) - 0.5); // −0.5..+0.5
-        return base + wrDelta * BALANCE_WINRATE_BOOST_SCALE;
-    };
-    const sorted = [...active].sort((a,b) => getRating(b) - getRating(a));
-    const oArr = [], gArr = [];
-    let oSum = 0, gSum = 0;
-
-    sorted.forEach(p => {
-        const oFull = oArr.length >= maxSize, gFull = gArr.length >= maxSize;
-        // Anti-synergy cost
-        const oAnti = !oFull ? countAntiSynergyInTeam([...oArr, p]) * 0.3 : 999;
-        const gAnti = !gFull ? countAntiSynergyInTeam([...gArr, p]) * 0.3 : 999;
-        // Rating de sinergie (ține cont de coechipierii deja aleși, doar la 'smart')
-        const rO = !oFull ? getRating(p, mode==='smart'?{teammates:oArr}:{}) : Infinity;
-        const rG = !gFull ? getRating(p, mode==='smart'?{teammates:gArr}:{}) : Infinity;
-        // Nemesis: penalizare ca și coechipieri (mereu, mai puternică în Mod Rivalitate)
-        // + mic bonus de spectacol dacă plasarea îi face adversari cu un rival cunoscut.
-        const nemWeight = rivalryMode ? 0.6 : 0.15;
-        const oNem = !oFull ? countNemesisAsTeammates([...oArr, p]) * nemWeight + nemesisSpectacleBonus([...oArr,p], [gArr]) : 0;
-        const gNem = !gFull ? countNemesisAsTeammates([...gArr, p]) * nemWeight + nemesisSpectacleBonus([...gArr,p], [oArr]) : 0;
-
-        // Scor = ce s-ar întâmpla cu suma echipei dacă p intră acolo + penalizare anti-sinergie.
-        // (Înainte rO/rG erau calculate dar anulate cu "* 0" — bug, sinergia nu conta deloc.)
-        const scoreO = oFull ? Infinity : (oSum + rO + oAnti + oNem);
-        const scoreG = gFull ? Infinity : (gSum + rG + gAnti + gNem);
-
-        if (!oFull && (gFull || scoreO <= scoreG)) {
-            p.status = 'orange'; oArr.push(p); oSum += getRating(p);
-        } else {
-            p.status = 'green'; gArr.push(p); gSum += getRating(p);
-        }
+function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,teamFormat,arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.adminTags,p.adminRating,p.positionPrimary,p.positionSecondary,p.games,p.wins]),db.history.length,arenaBalanceOptions()]);}
+function arenaBalanceSnapshot(){
+    const players=db.players.map(p=>({id:p.id,name:p.name,group:getPlayerPrimaryGroup(p),rating:getSmartRating(p,{teammates:[]}),attrs:eaComputeOutfieldAttributes(p),status:p.status}));
+    const map=new Map();db.players.forEach(p=>[p.name,...(p.nameAliases||[])].forEach(n=>{if(!map.has(n))map.set(n,p.id);else if(String(map.get(n))!==String(p.id))map.set(n,null);}));
+    const pairs=Object.create(null);
+    function pair(a,b){const k=ArenaBalance.key(a,b);return pairs[k]||(pairs[k]={games:0,points:0,against:0,aWins:0,bWins:0});}
+    db.history.forEach(h=>{
+        const seen=new Set(), teams=[h.orangePlayers||[],h.greenPlayers||[],h.blackPlayers||[]].map(t=>t.map(n=>map.get(n)).filter(id=>id!=null&&!seen.has(String(id))&&seen.add(String(id))));
+        const winner=String(h.winner||'').toLowerCase().trim();
+        const win=/portocaliu|orange/.test(winner)?0:/verde|green/.test(winner)?1:/negru|black/.test(winner)?2:-1;
+        const draw=['egal','draw','egalitate'].includes(winner);if(win<0&&!draw)return;
+        teams.forEach((t,i)=>{for(let a=0;a<t.length;a++)for(let b=a+1;b<t.length;b++){const q=pair(t[a],t[b]);q.games++;q.points+=draw ? 0.5 : win===i ? 1 : 0;}});
+        for(let i=0;i<teams.length;i++)for(let j=i+1;j<teams.length;j++)for(const a of teams[i])for(const b of teams[j]){if(!draw&&win!==i&&win!==j)continue;const q=pair(a,b);q.against++;if(!draw){const first=String(a)<String(b)?i:j;if(win===first)q.aWins++;else q.bWins++;}}
     });
-
-    // ── Rafinare finală: căutare locală (2-opt) ────────────────────
-    // Împărțirea greedy de mai sus e un bun punct de plecare, dar nu garantează
-    // cel mai mic decalaj posibil între echipe. Încercăm sistematic swap-uri
-    // 1-la-1 între echipe și le acceptăm doar dacă reduc decalajul de rating
-    // ȘI nu cresc numărul de perechi cu anti-sinergie din aceeași echipă.
-    refineTeamSplit(oArr, gArr, getRating);
-    if (usePositionBalance) refinePositionBalance(oArr, gArr, getRating);
-    // Al treilea pas — DOAR la Smart Balans: nu lăsăm toți pasatorii/atacanții
-    // de elită concentrați într-o singură echipă, chiar dacă suma de rating
-    // și pozițiile sunt deja echilibrate. Vezi refineAttributeBalance().
-    if (mode === 'smart') refineAttributeBalance(oArr, gArr, getRating);
-
-    render();
-    Promise.all(active.map(p => dbUpdatePlayer(p))).catch(e => showToast('⚠️ '+e.message));
-    // Toast-ul arată Smart Rating-ul REAL (neboostat), ca să corespundă cu ce
-    // vede jucătorul peste tot în aplicație — boost-ul de mai sus a contat
-    // doar la decizia de plasare, nu la ce se afișează.
-    const oAvgReal = oArr.length ? (oArr.reduce((s,p)=>s+getSmartRating(p),0)/oArr.length).toFixed(1) : '0.0';
-    const gAvgReal = gArr.length ? (gArr.reduce((s,p)=>s+getSmartRating(p),0)/gArr.length).toFixed(1) : '0.0';
-    showToast(`⚖️ ${teamNames.orange}:${oArr.length} (★${oAvgReal}) vs ${teamNames.green}:${gArr.length} (★${gAvgReal})`);
-    const reportSG = buildBalanceReport(oArr, gArr, mode);
-    _showImbalanceAlert(reportSG);
+    Object.values(pairs).forEach(q=>{q.chem=(q.points+2)/(q.games+4);q.rival=q.against>=4&&Math.max(q.aWins,q.bWins)/q.against>=.7;});
+    return {players,pairs};
+}
+function arenaBalanceCurrent(snap=arenaBalanceSnapshot()){return arenaBalanceSlots().map(k=>snap.players.filter(p=>p.status===k));}
+function arenaBalanceLabel(q){return q.empty?'Echipe incomplete':q.score>=85?'Foarte echilibrate':q.score>=70?'Echilibrate':q.score>=50?'Pot fi îmbunătățite':'Dezechilibrate';}
+function arenaBalanceText(q){return `Δ OVR ${q.ratingGap.toFixed(1)} · ${q.stats.map(t=>t.n).join(' / ')} juc. · ${q.stats.map(t=>t.roles.GK).join(' / ')} GK`;}
+function arenaBalanceDetails(el,teams,q,showNames=false){
+    el.replaceChildren();const info=document.createElement('div');info.className='ab-detail-summary';info.textContent=`${arenaBalanceLabel(q)} · ${q.score}/100`;el.append(info);
+    const table=document.createElement('div');table.className='ab-team-grid';teams.forEach((t,i)=>{const a=q.stats[i],k=arenaBalanceSlots()[i],box=document.createElement('div');box.className='ab-team';const head=document.createElement('strong');head.textContent=teamNames[k]||k;const sub=document.createElement('span');sub.textContent=`${a.n} juc. · OVR ${a.n?a.ovr.toFixed(1):'—'}`;const roles=document.createElement('small');roles.textContent=`GK ${a.roles.GK} · DEF ${a.roles.DEF} · MID ${a.roles.MID} · FWD ${a.roles.FWD}`;box.append(head,sub,roles);if(showNames){const list=document.createElement('ul');t.forEach(p=>{const li=document.createElement('li');li.textContent=`${p.name} · ${p.rating}${p.group==='GK'?' · GK':''}`;list.append(li);});box.append(list);}table.append(box);});el.append(table);
+    const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Perechi cu chimie slabă (min. 4 meciuri): ${q.bad}`,`Rivali în aceeași echipă: ${q.rivals}`];if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
+}
+function askFormatThenBalance(mode){return doBalance(mode);}
+function doBalance(mode='smart'){
+    if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy)return showToast('⚠️ Echipele nu pot fi modificate acum.');
+    const eligible=arenaBalancePlayers();if(eligible.length<teamFormat)return showToast(`⚠️ Minim ${teamFormat} jucători eligibili.`);
+    const select=document.getElementById('arenaBalanceMode');if(select){if(mode)select.value=mode==='general'?'smart':mode;mode=select.value||'smart';}
+    const snap=arenaBalanceSnapshot(),ids=new Set(eligible.map(p=>String(p.id))),pool=snap.players.filter(p=>ids.has(String(p.id)));
+    const current=arenaBalanceCurrent(snap),result=ArenaBalance.generate(pool,teamFormat,snap.pairs,{...arenaBalanceOptions(),mode});
+    arenaBalanceDraft={...result,slot:db.activeMatch,fingerprint:arenaBalanceFingerprint(),before:ArenaBalance.evaluate(current,snap.pairs,arenaBalanceOptions()),mode};
+    const dialog=document.getElementById('arenaBalanceDialog');document.getElementById('arenaBalanceComparison').textContent=`Acum ${arenaBalanceDraft.before.empty?'—':arenaBalanceDraft.before.score+'/100'} → Propunere ${result.quality.score}/100`;
+    arenaBalanceDetails(document.getElementById('arenaBalancePreview'),result.teams,result.quality,true);if(!dialog.open)dialog.showModal();
+}
+function arenaBalanceClose(){document.getElementById('arenaBalanceDialog')?.close();arenaBalanceDraft=null;}
+async function arenaBalanceApply(){
+    const draft=arenaBalanceDraft;if(!draft||!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy)return;
+    if(draft.fingerprint!==arenaBalanceFingerprint()){arenaBalanceClose();return showToast('⚠️ Lotul sau setările s-au schimbat. Generează din nou.');}
+    const assigned=new Map();draft.teams.forEach((t,i)=>t.forEach(p=>assigned.set(String(p.id),arenaBalanceSlots()[i])));
+    const previous=db.players.map(p=>[p,p.status]);const changed=db.players.filter(p=>p.status!==(assigned.get(String(p.id))||'active'));
+    const oldTeams=db.nextMatch.teams;arenaMoveBusy=true;const btn=document.getElementById('arenaBalanceApply');btn.disabled=true;
+    try{
+        changed.forEach(p=>p.status=assigned.get(String(p.id))||'active');
+        // Update only status; never overwrite wins, rating, history or player identity.
+        for(const status of [...arenaBalanceSlots(),'active']){const ids=changed.filter(p=>p.status===status).map(p=>p.id);if(ids.length){const {error}=await sb.from('players').update({status}).in('id',ids);if(error)throw error;}}
+        db.nextMatch.teams=snapshotBoard();await dbSaveNextMatch();arenaBalanceClose();render();showToast('✓ Echipe aplicate · '+draft.quality.score+'/100');
+    }catch(e){previous.forEach(([p,s])=>p.status=s);db.nextMatch.teams=oldTeams;arenaBalanceClose();try{await loadAll();}catch(_){}render();showToast('⚠️ Salvarea nu a fost completă. Verifică echipele: '+e.message);}
+    finally{arenaMoveBusy=false;btn.disabled=false;}
+}
+function renderLiveBalanceQuality(){
+    const el=document.getElementById('liveBalanceQuality');if(!el)return;
+    const snap=arenaBalanceSnapshot(),teams=arenaBalanceCurrent(snap),q=ArenaBalance.evaluate(teams,snap.pairs,arenaBalanceOptions());
+    const any=teams.some(t=>t.length);el.style.display='flex';
+    const eligible=arenaBalancePlayers(),assigned=new Set(teams.flat().map(p=>String(p.id))),unassigned=eligible.filter(p=>!assigned.has(String(p.id))).length;
+    document.getElementById('arenaBalanceScore').textContent=any&&!q.empty&&!unassigned?q.score+'/100':'—';
+    document.getElementById('arenaBalanceScore').dataset.level=q.score>=85?'good':q.score>=70?'medium':'low';
+    document.getElementById('arenaBalanceStatus').textContent=any?(unassigned?`${unassigned} jucători încă nealocați`:arenaBalanceLabel(q)):'Așteaptă formarea echipelor';
+    document.getElementById('arenaBalanceMeta').textContent=any?arenaBalanceText(q):`${arenaBalancePlayers().length} jucători eligibili · ${teamFormat} echipe`;
+    const details=document.getElementById('balanceReportWrap');if(details?.open)arenaBalanceDetails(document.getElementById('balanceReport'),teams,q);
 }
 
 // Căutare locală: încearcă să reducă decalajul de rating dintre cele două echipe
@@ -6375,33 +6176,6 @@ function _showImbalanceAlert(report) {
 // (scumpe, O(jucători²×istoric)) — alea se refac doar la load și după
 // recalculateAllPlayerStats(), pentru că nu se schimbă la o simplă mutare
 // de jucător dintr-o echipă în alta.
-function renderLiveBalanceQuality(){
-    const el = document.getElementById('liveBalanceQuality');
-    if (!el) return;
-    const oArr = db.players.filter(p => p.status === 'orange');
-    const gArr = db.players.filter(p => p.status === 'green');
-    const bArr = threeTeamMode ? db.players.filter(p => p.status === 'bench') : [];
-    if (oArr.length < 2 || gArr.length < 2) { el.style.display = 'none'; return; }
-
-    const toggle = document.getElementById('rivalryModeToggle');
-    rivalryMode = !!(toggle && toggle.checked);
-
-    const q = computeBalanceQualityScore(oArr, gArr, bArr);
-    const qColor = q.score>=80 ? '#1b7a43' : q.score>=60 ? '#c9920a' : '#b71c1c';
-    const qEmoji = q.score>=80 ? '🟢' : q.score>=60 ? '🟡' : '🔴';
-    const bits = [];
-    if (q.antiCount) bits.push(`${q.antiCount} anti-sinergie`);
-    if (q.nemTeammateCount) bits.push(`${q.nemTeammateCount} nemesis coechipieri`);
-    if (rivalryMode && q.nemOpponentCount) bits.push(`${q.nemOpponentCount} rivalitate ca adversari`);
-
-    el.style.display = 'flex';
-    el.style.borderColor = qColor;
-    el.innerHTML = `
-        <div class="tbp-live-score" style="color:${qColor};">${qEmoji} ${q.score}/100</div>
-        <div class="tbp-live-label">Calitate echipe ACTUALE (live)${bits.length ? ' · '+bits.join(' · ') : ''}</div>
-    `;
-}
-
 function computeBalanceQualityScore(oArr, gArr, bArr){
     const teams = (bArr && bArr.length) ? [oArr, gArr, bArr] : [oArr, gArr];
     const nonEmpty = teams.filter(t => t.length);
