@@ -1107,6 +1107,7 @@
         }
         @media(max-width:400px){.leaderboard{grid-template-columns:1fr;}}
     </style>
+<link rel="stylesheet" href="arena-mobile.css?v=20261130a">
 </head>
 <body>
 
@@ -1173,10 +1174,9 @@
 <div class="toast" id="toast"></div>
 
 <!-- HEADER -->
-<div class="main-header">
+<div class="main-header"><div class="arena-brand"><span class="brand-mark" aria-hidden="true">⚽</span><div>
     <h1 contenteditable="true" spellcheck="false" id="clubTitle">Arena Friends FC</h1>
-    <div class="date-display" id="current-date"></div>
-</div>
+    <div class="date-display" id="current-date"></div></div></div><div class="header-context"><span>MANAGER</span><strong>Organizare meciuri</strong></div></div>
 
 <!-- USER BAR -->
 <div class="user-bar" id="userBar" style="display:none;">
@@ -1194,8 +1194,8 @@
      onclick/clasă de dinainte — doar poziția în DOM s-a schimbat, deci
      tot JS-ul din app.js funcționează neschimbat. -->
 <div class="controls">
-    <button onclick="openStartMatch()" title="Start Meci" class="admin-only" style="background:linear-gradient(135deg,#dff3df,var(--green));border:1px solid #28a745;color:#3a2f1f;font-weight:700;">▶ Start Meci</button>
-    <button onclick="window.open('live.html','_blank')" title="Deschide Live" style="background:linear-gradient(135deg,#ede3fa,#7c4dff);border:1px solid #7c4dff;color:#8e3a9e;font-size:.78rem;">📺 Live</button>
+    <button onclick="arenaStartMatch()" title="Start Meci" class="admin-only arena-start" style="background:linear-gradient(135deg,#dff3df,var(--green));border:1px solid #28a745;color:#3a2f1f;font-weight:700;">▶ Start Meci</button>
+    <button onclick="arenaOpenLive()" title="Deschide Live" style="background:linear-gradient(135deg,#ede3fa,#7c4dff);border:1px solid #7c4dff;color:#8e3a9e;font-size:.78rem;">📺 Live</button>
 
     <!-- 👁️ Afișare — ce coloane de informații se văd pe cardurile de jucător -->
     <div class="ctrl-menu-wrap">
@@ -1239,19 +1239,26 @@
 </div>
 
 <!-- QUICK NAV — sticky bottom bar, always reachable on mobile with one thumb -->
-<div class="quick-nav" id="quickNav">
-    <button class="quick-nav-btn qn-active" onclick="scrollToTop()"><span class="qn-ico">🏠</span><span>Acasă</span></button>
+<nav class="quick-nav" id="quickNav" aria-label="Navigare principală">
+    <button class="quick-nav-btn qn-active" data-arena-tab="lobby" onclick="arenaNavigate('lobby')"><span class="qn-ico">✓</span><span>Prezență</span></button>
+    <button class="quick-nav-btn" data-arena-tab="match" onclick="arenaNavigate('match')"><span class="qn-ico">⚽</span><span>Echipe</span></button>
+    <button class="quick-nav-btn" onclick="arenaOpenLive()"><span class="qn-ico">◉</span><span>Live</span></button>
     <button class="quick-nav-btn" onclick="window.location.href='clasament.html'"><span class="qn-ico">🏆</span><span>Clasament</span></button>
-    <button class="quick-nav-btn" onclick="window.location.href='cheltuieli.html'"><span class="qn-ico">💰</span><span>Cheltuieli</span></button>
-    <button class="quick-nav-btn admin-only" onclick="window.location.href='setari.html'"><span class="qn-ico">⚙️</span><span>Setări</span></button>
+    <button class="quick-nav-btn" onclick="arenaToggleMore(event)" id="arenaMoreBtn" aria-expanded="false"><span class="qn-ico">☰</span><span>Mai multe</span></button>
+</nav>
+<div id="arenaMoreMenu" class="arena-more" hidden>
+    <button onclick="arenaNavigate('lobby');openScheduleModal()" class="admin-only">📅 Programează meciul</button>
+    <button onclick="arenaNavigate('lobby');openWeekdayPreferences()" class="admin-only">📆 Zile preferate</button>
+    <button onclick="arenaNavigate('lobby');addNewPlayer()" class="admin-only">＋ Adaugă jucător</button>
+    <button onclick="window.location.href='cheltuieli.html'">💰 Cheltuieli</button>
+    <button onclick="window.location.href='setari.html'" class="admin-only">⚙ Setări</button>
+    <button onclick="arenaCloseMore();doLogout()">↪ Ieși din cont</button>
 </div>
-
-<!-- MOBILE TABS -->
 <div class="mobile-tabs-row">
-<div class="mobile-tabs" id="mobileTabs">
-    <div class="mobile-tab tab-match active" onclick="switchMobileTab('match')">⚽ Organizare Echipă</div>
-    <div class="mobile-tab tab-lobby" onclick="switchMobileTab('lobby')">📅 Prezență</div>
-</div>
+<nav class="mobile-tabs" id="mobileTabs" aria-label="Organizarea meciului">
+    <button class="mobile-tab tab-lobby active" onclick="arenaNavigate('lobby')">Prezență <span id="arenaTabCount" class="arena-tab-count">0</span></button>
+    <button class="mobile-tab tab-match" onclick="arenaNavigate('match')">Organizare echipe</button>
+</nav>
 </div>
 
 <!-- LIVE BANNER -->
@@ -1261,7 +1268,10 @@
 </div>
 
 <!-- DASHBOARD -->
-<div class="page" id="mainPage">
+<main class="page" id="mainPage">
+<div class="arena-match-picker"><div class="arena-section-kicker">MECIURI PROGRAMATE</div><div id="matchTabs"></div></div>
+<div id="arenaTeamWorkspace">
+<div class="arena-section-heading"><div><div class="arena-section-kicker">PASUL 02</div><h2>Organizare echipe</h2><p>Mută jucătorii printr-o apăsare, fără drag &amp; drop.</p></div><button class="arena-secondary" onclick="arenaNavigate('lobby')">← Prezență</button></div>
 
 <!-- Selector Format Echipe (2/3/4) -->
 <div class="team-format-selector admin-only">
@@ -1276,7 +1286,7 @@
 <!-- Panou de echilibrare — mutat aici, lângă Format, ca să fie evident ce
      face fiecare mod ÎNAINTE să apeși, nu ascuns într-un popup mic. -->
 <div class="team-balance-panel admin-only">
-    <div class="tbp-header">⚖️ Cum echilibrăm echipele</div>
+    <div class="tbp-header">Echilibrare automată</div>
 
     <div id="liveBalanceQuality" class="tbp-live-quality" style="display:none;"></div>
 
@@ -1286,17 +1296,17 @@
     </label>
 
     <div class="tbp-modes">
-        <div class="tbp-mode-card" onclick="askFormatThenBalance('smart')">
+        <div class="tbp-mode-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="askFormatThenBalance('smart')">
             <div class="tbp-mode-icon">★</div>
             <div class="tbp-mode-title">Smart Balans</div>
             <div class="tbp-mode-desc">Rating + chimie + rivalități + atribute</div>
         </div>
-        <div class="tbp-mode-card" onclick="doBalance('roles')">
+        <div class="tbp-mode-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="doBalance('roles')">
             <div class="tbp-mode-icon">🎭</div>
             <div class="tbp-mode-title">Balans Poziții</div>
             <div class="tbp-mode-desc">Portar · fundaș · mijlocaș · atacant</div>
         </div>
-        <div class="tbp-mode-card" onclick="doBalance('surprise')">
+        <div class="tbp-mode-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="doBalance('surprise')">
             <div class="tbp-mode-icon">🎰</div>
             <div class="tbp-mode-title">Aleatoriu</div>
             <div class="tbp-mode-desc">Random, evită chimia proastă</div>
@@ -1336,19 +1346,7 @@
 </div>
 
 <!-- Teams grid — always visible on desktop, tab-controlled on mobile -->
-<div class="dashboard" id="dashGrid">
-    <div class="column header-orange" id="col-orange" ondrop="adminDrop(event)" ondragover="adminAllowDrop(event)">
-        <div class="col-header">
-            <div class="col-header-title" id="titleOrange" onclick="startEditTeamName('orange')" title="Click pentru editare" style="cursor:pointer;">Echipa Portocalie</div>
-            <div class="col-header-stats">
-                <div class="team-balance-indicator" id="balance-orange"></div>
-                <div class="team-rating-info"><span class="team-avg-badge" id="avg-orange">★ —</span><span class="team-count-badge" id="count-orange">0 jucători</span></div>
-                <div class="rating-bar-wrap"><div class="rating-bar-fill" id="bar-orange" style="width:0%"></div></div>
-            </div>
-        </div>
-        <div class="col-body" id="list-orange"></div>
-    </div>
-    <div class="balance-col admin-only" style="position:relative;">
+<div class="arena-team-tools"><button type="button" class="arena-secondary admin-only" onclick="arenaQuickTwoTeams()">⚡ Formează 2 echipe rapid</button>    <div class="balance-col admin-only" style="position:relative;">
         <button class="balance-col-btn btn-balance" id="balanceBtn" onclick="toggleBalancePopup(event)" title="Alte instrumente pentru echipe">🔧</button>
         <button class="balance-col-btn btn-winchance" id="btnWinChance" onclick="openWinChanceModal()" title="Șansă de Câștig">🎲</button>
         <button class="balance-col-btn btn-export-teams" onclick="exportTeamsText()" title="Exportă echipele">📋</button>
@@ -1390,6 +1388,20 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+<div class="arena-team-nav" id="arenaTeamNav" aria-label="Selectează echipa"></div>
+<div class="dashboard" id="dashGrid">
+    <div class="column header-orange" id="col-orange" ondrop="adminDrop(event)" ondragover="adminAllowDrop(event)">
+        <div class="col-header">
+            <div class="col-header-title" id="titleOrange" onclick="startEditTeamName('orange')" title="Click pentru editare" style="cursor:pointer;">Echipa Portocalie</div>
+            <div class="col-header-stats">
+                <div class="team-balance-indicator" id="balance-orange"></div>
+                <div class="team-rating-info"><span class="team-avg-badge" id="avg-orange">★ —</span><span class="team-count-badge" id="count-orange">0 jucători</span></div>
+                <div class="rating-bar-wrap"><div class="rating-bar-fill" id="bar-orange" style="width:0%"></div></div>
+            </div>
+        </div>
+        <div class="col-body" id="list-orange"></div>
     </div>
     <div class="column header-green" id="col-green" ondrop="adminDrop(event)" ondragover="adminAllowDrop(event)">
         <div class="col-header">
@@ -1448,25 +1460,29 @@
      meniul ⚙️ Admin din header, lângă restul acțiunilor rare. -->
 
 <!-- LOBBY (prezență) -->
+</div><!-- arenaTeamWorkspace -->
 <div class="lobby-section" id="sec-lobby">
-    <div id="matchTabs" style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#fffaf0;"></div>
     <div class="lobby-header">
-        <span class="lobby-title">📅 Meci Următor</span>
-        <span class="lobby-datetime no-date" id="lobbyDatetime">Niciun meci programat</span>
-        <button class="btn-edit-schedule admin-only" onclick="openScheduleModal()">✏️</button>
-        <button class="admin-only" onclick="resetPrezenta()" title="Resetează prezența tuturor" style="background:rgba(198,40,40,.1);border:1px solid rgba(198,40,40,.3);color:#b71c1c;padding:7px 12px;border-radius:7px;font-size:0.78rem;font-weight:700;cursor:pointer;">🔄 Reset Prezență</button>
-        <button class="admin-only" onclick="copyConfirmedPresence()" title="Copiază lista alfabetică a jucătorilor confirmați (fără echipă)" style="background:rgba(61,90,254,.1);border:1px solid rgba(61,90,254,.3);color:#1c2d8a;padding:7px 12px;border-radius:7px;font-size:0.78rem;font-weight:700;cursor:pointer;white-space:nowrap;">📋 Copiază Prezența</button>
-        <button class="admin-only" onclick="copyPresentPlayersStats(this)" title="Copiază jucătorii confirmați prezenți ÎMPREUNĂ CU toate statisticile lor (WR, goluri, assist, OVR, atribute...)" style="background:rgba(40,167,69,.1);border:1px solid rgba(40,167,69,.3);color:#1b7a35;padding:7px 12px;border-radius:7px;font-size:0.78rem;font-weight:700;cursor:pointer;white-space:nowrap;">📋 Prezență + Statistici</button>
-        <button class="btn-form-teams admin-only" onclick="formTeamsFromLobby()">⚡ Echipe</button>
+        <div class="arena-section-heading"><div><div class="arena-section-kicker">PASUL 01</div><h2>Prezență</h2><span class="lobby-datetime no-date" id="lobbyDatetime">Niciun meci programat</span></div><button class="arena-secondary admin-only" onclick="openScheduleModal()">✎ Dată / oră</button></div>
+        <div class="arena-presence-summary" id="arenaPresenceSummary" aria-live="polite"></div>
+        <div class="arena-lobby-actions admin-only">
+            <button type="button" class="arena-primary" onclick="arenaNavigate('match')">Organizează echipele →</button>
+            <button type="button" class="arena-secondary" onclick="copyConfirmedPresence()">Copiază lista</button>
+        </div>
+        <details class="arena-lobby-extra admin-only"><summary>Alte acțiuni</summary><div>
+            <button type="button" onclick="copyPresentPlayersStats(this)">📋 Prezență + statistici</button>
+            <button type="button" onclick="openWeekdayPreferences()">📅 Configurează zilele</button>
+            <button type="button" onclick="addNewPlayer()">＋ Jucător</button>
+            <button type="button" class="arena-danger" onclick="arenaResetPresence()">Resetează prezența</button>
+        </div></details>
     </div>
     <div class="lobby-body">
-        <div class="lobby-hint">Click pe jucător pentru a marca prezența:</div>
+        <div class="lobby-hint">Apasă pe stare pentru a schimba prezența. Creionul deschide profilul.</div>
         <div class="weekday-filter" id="lobbyWeekdayBar" hidden>
             <button type="button" id="lobbyWeekdayOnly" onclick="setLobbyWeekdayMode(false)" aria-pressed="true">Ziua meciului</button>
             <button type="button" id="lobbyWeekdayAll" onclick="setLobbyWeekdayMode(true)" aria-pressed="false">Toți jucătorii</button>
             <small id="lobbyWeekdayLabel"></small>
         </div>
-        <button type="button" class="admin-only" onclick="openWeekdayPreferences()" style="margin-bottom:10px;background:#fff7e8;border:1px solid var(--border);color:var(--ink-dim);">📅 Configurează zilele jucătorilor</button>
         <div class="lobby-search-wrap" style="position:relative;margin-bottom:10px;">
             <input type="text" id="lobbySearch" placeholder="🔎 Caută jucător…" autocomplete="off"
                 oninput="filterLobbySearch(this.value)"
@@ -1474,11 +1490,12 @@
             <button id="lobbySearchClear" onclick="clearLobbySearch()" title="Șterge căutarea"
                 style="display:none;position:absolute;right:6px;top:50%;transform:translateY(-50%);border:none;background:none;color:#7d6849;font-size:.9rem;cursor:pointer;padding:4px 6px;line-height:1;">✕</button>
         </div>
+        <div id="arenaPresenceFilters" class="arena-presence-filters" aria-label="Filtru răspunsuri"><button type="button" data-state="all" onclick="arenaSetPresenceFilter('all')">Toți</button><button type="button" data-state="pending" onclick="arenaSetPresenceFilter('pending')">Fără răspuns</button><button type="button" data-state="confirmed" onclick="arenaSetPresenceFilter('confirmed')">Prezenți</button><button type="button" data-state="absent" onclick="arenaSetPresenceFilter('absent')">Absenți</button></div>
         <div class="lobby-players" id="lobbyPlayers"></div>
         <div class="lobby-confirmed-count" id="lobbyCount"></div>
     </div>
 </div>
-</div><!-- /mainPage -->
+</main><!-- /mainPage -->
 <!-- PLAYER MODAL -->
 <div class="modal-overlay" id="modalOverlay" onclick="handleOverlayClick(event)">
 <div class="modal">
@@ -1961,7 +1978,7 @@
 </div>
 
 <script src="smart-rating.js?v=20260903c"></script>
-<script src="app.js?v=20261128c"></script>
+<script src="app.js?v=20261130a"></script>
 
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic
@@ -1980,7 +1997,7 @@ function toggleCtrlMenu(id){
     if (btn) btn.classList.toggle('open', willOpen);
 }
 document.addEventListener('click', function(e){
-    if (e.target.closest('.ctrl-menu-wrap')) return;
+    if (e.target.closest('.ctrl-menu-wrap') && !e.target.closest('.ctrl-popover button')) return;
     document.querySelectorAll('.ctrl-popover.open').forEach(m => m.classList.remove('open'));
     document.querySelectorAll('.btn-menu-toggle.open').forEach(b => b.classList.remove('open'));
 });
