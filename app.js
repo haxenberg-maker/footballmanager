@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261130f';
+const APP_VERSION = '20261130g';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -466,7 +466,7 @@ async function loadAll() {
             const teamGoals = { orange:0, green:0, black:0 };
             goals.forEach(g => { if(!g.is_penalty && teamGoals[g.team]!==undefined) teamGoals[g.team] += (g.goals||1); });
             return {
-                _dbId: h.id,
+                _dbId: h.id, balanceSnapshotId:h.balance_snapshot_id||null, liveSessionKey:h.live_session_key||null, goalsTotalA:h.goals_total_a??null, goalsTotalB:h.goals_total_b??null,
                 createdAt: h.created_at || null, // pentru ordonarea cronologică a sesiunilor de 3 echipe
                 manualMvpId: h.manual_mvp_player_id!=null ? h.manual_mvp_player_id : null, // suprascriere/ștergere MVP din setari.html — necesar pentru sincronizarea mvpCount cu Smart Rating
                 mvpCleared: !!h.mvp_cleared, // "Niciun MVP" setat explicit (coloană separată, nu mai e -1 în manual_mvp_player_id — vezi computeSessionMvpWinner)
@@ -6187,6 +6187,7 @@ let startBenchChoice = null; // ce echipă (orange/green/bench) stă pe bancă l
 
 function openStartMatch(){
     if(!isAdmin()) return;
+    if(teamFormat===4||db.players.some(p=>p.status==='white'))return showToast('Live V7 acceptă momentan 2 sau 3 echipe. Echipa 4 nu va fi omisă.');
     const bP = db.players.filter(p=>p.status==='bench');
     const has3 = bP.length > 0; // auto-detect from bench players
     startBenchChoice = 'bench'; // implicit: echipa deja pe bancă rămâne pe bancă, dacă adminul nu alege alta
@@ -6284,15 +6285,18 @@ function renderStartMatchSummary(){
 function closeStartMatch(){ document.getElementById('startMatchOverlay').style.display='none'; }
 
 async function launchLive(){
+    if(!isAdmin()||teamFormat===4||db.players.some(p=>p.status==='white'))return showToast('Live V7 acceptă momentan 2 sau 3 echipe.');
     const btn = document.getElementById('launchLiveBtn');
     if(btn){ btn.disabled=true; btn.textContent='⏳ Se pregătește...'; }
 
     // ── Meciul programat pornit acum = slotul activ (1 sau 2). Fiecare slot are live separat. ──
     const slot = db.activeMatch, other = slot===1 ? 2 : 1;
+    let mineStarted=null;
     const resetBtn = ()=>{ if(btn){ btn.disabled=false; btn.textContent='▶ Start Meci — Deschide Live'; } };
     try{
-        const { data:ls } = await sb.from('live_state').select('id,timer_status,roster').in('id',[1,2]);
-        const mine=(ls||[]).find(r=>r.id===slot), oth=(ls||[]).find(r=>r.id===other);
+        const { data:ls,error:lsReadError } = await sb.from('live_state').select('id,timer_status,roster,match_started_at').in('id',[1,2]);
+        if(lsReadError)throw lsReadError;
+        const mine=(ls||[]).find(r=>r.id===slot), oth=(ls||[]).find(r=>r.id===other);mineStarted=mine?.match_started_at||null;
         const isOn = r => r && (r.timer_status==='running' || r.timer_status==='paused');
         // 1) Un jucător nu poate fi în 2 meciuri live în același timp
         if(isOn(oth) && oth.roster){
@@ -6306,7 +6310,7 @@ async function launchLive(){
             showConfirm('⚠️',`Meciul ${slot} e deja live`,'Dacă îl pornești din nou, scorul, golurile și turele LUI se șterg (celălalt meci rămâne neatins). Continui?','Da, repornește','#c62828',()=>{ window._confirmRelaunch=true; launchLive(); });
             return;
         }
-    }catch(e){}
+    }catch(e){resetBtn();showToast('Nu am putut verifica meciurile active: '+e.message);return;}
     window._confirmRelaunch=false;
 
     const bP = db.players.filter(p=>p.status==='bench');
@@ -6319,6 +6323,15 @@ async function launchLive(){
     const GROUP_TO_TEAM_ID = { orange: 'teamA', green: 'teamB', bench: 'teamC' };
 
     try{
+        // Exact pre-match snapshot: before any slot rotation changes the groups.
+        const snap=arenaBalanceSnapshot(), initialKeys=has3?['orange','green','bench']:['orange','green'];
+        const initialTeams=initialKeys.map(k=>snap.players.filter(p=>p.status===k));
+        if(initialTeams.some(t=>!t.length))throw Error('Echipe incomplete.');
+        const q=ArenaBalance.evaluate(initialTeams,snap.pairs,arenaBalanceOptions());
+        const matchDate=arenaDateKey(db.nextMatch.date)||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Bucharest'}).format(new Date());
+        const snapshot=v6Snapshot(initialTeams,q,'Start Live V7');snapshot.labels=initialKeys.map(k=>teamNames[k]);
+        const {data:archive,error:archiveErr}=await sb.from('arena_balance_snapshots').insert({slot,match_date:matchDate,match_time:db.nextMatch.time||null,format:initialTeams.length,snapshot,published:false}).select('id').single();
+        if(archiveErr)throw Error('Configurația V6 nu a putut fi arhivată: '+archiveErr.message);
         let colorMap = {};
 
         if (has3) {
@@ -6345,18 +6358,8 @@ async function launchLive(){
             };
             const targetSlotForGroup = { [playKeys[0]]:'orange', [playKeys[1]]:'green', [benchKey]:'bench' };
 
-            const moves = [];
-            ['orange','green','bench'].forEach(origGroup => {
-                const targetSlot = targetSlotForGroup[origGroup];
-                groupPlayers[origGroup].forEach(p => {
-                    if (p.status !== targetSlot) {
-                        p.status = targetSlot; // optimistic local update (reflectat și pe dashboard)
-                        moves.push(dbUpdatePlayer(p));
-                    }
-                });
-            });
-            if (moves.length) await Promise.all(moves);
-            render();
+            // Roster is prepared from the original teams below; database changes occur in RPC.
+
         }
 
         const patch = {
@@ -6367,18 +6370,15 @@ async function launchLive(){
             three_team_mode: has3,
             color_map: colorMap,
             match_started_at: null,
+            balance_snapshot_id:archive.id,v7_events:[],
         };
 
         // Roster = cine joacă în ACEST meci (independent de celălalt meci live)
         patch.roster = { orange:[], green:[], bench:[] };
-        db.players.forEach(p=>{ if(patch.roster[p.status]) patch.roster[p.status].push(p.id); });
+        initialTeams.forEach((t,i)=>{const key=initialKeys[i],target=has3?(key===benchKey?'bench':key===playKeys[0]?'orange':'green'):key;patch.roster[target]=t.map(p=>p.id);});
 
         // Reset live goals and rounds doar pentru slotul acesta (celălalt meci rămâne neatins)
-        await Promise.all([
-            sb.from('live_goals').delete().eq('slot', slot),
-            sb.from('live_rounds').delete().eq('slot', slot),
-        ]);
-        const { error: lsErr } = await sb.from('live_state').upsert({ id: slot, ...patch });
+        const { error: lsErr } = await sb.rpc('arena_v7_prepare',{p_slot:slot,p_state:patch,p_expected_started:mineStarted});
         if (lsErr) throw lsErr;
 
         // Generate pseudo match ID from timestamp

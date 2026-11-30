@@ -1,0 +1,36 @@
+/* Operator-only redesign. Existing guest presentation retained. */
+body:not(.guest-mode){--b:#dce7e5;background:#eef3f2;color:#163532;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
+body:not(.guest-mode) .hd{background:#123a38;color:#fff;gap:6px;padding:8px 10px;flex-wrap:wrap;}
+body:not(.guest-mode) .hd-logo{letter-spacing:1px;font-size:1.15rem;}
+body:not(.guest-mode) .hd-right{gap:4px;flex-wrap:wrap;min-width:0;}
+body:not(.guest-mode) .hd-key-btn{color:#fff;border-color:#789592;min-height:44px;min-width:44px;}
+body:not(.guest-mode) .timer-bar{background:white;flex-wrap:wrap;padding:8px 10px;gap:6px;}
+body:not(.guest-mode) .score-wrap{background:#fff;border-bottom:1px solid #dce7e5;padding:12px 10px 6px;}
+body:not(.guest-mode) .score-row{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);}
+body:not(.guest-mode) .sc-side{align-items:center;min-width:0;}
+body:not(.guest-mode) .sc-lbl{font-size:.77rem;letter-spacing:.2px;text-align:center;overflow-wrap:anywhere;}
+body:not(.guest-mode) .score-sub{color:#536e69;}
+body:not(.guest-mode) .team-col{padding:5px 4px;min-width:0;}
+body:not(.guest-mode) .team-hd{background:#fff;border-radius:8px;padding:8px 5px;flex-wrap:wrap;}
+body:not(.guest-mode) .pr{background:#fff;border:1px solid #dce7e5;border-radius:9px;margin:4px 0;min-height:53px;padding:4px;gap:3px;}
+body:not(.guest-mode) .g-col .pr{flex-direction:row;}
+body:not(.guest-mode) .pr-name{font-family:inherit;font-size:.78rem;line-height:1.25;white-space:normal;overflow-wrap:anywhere;font-weight:600;}
+body:not(.guest-mode) .pr-plus{width:44px;height:44px;font-weight:700;font-size:1.4rem;}
+body:not(.guest-mode) .pr-cnt{font-size:1.1rem;min-width:13px;color:#59736f;}
+body:not(.guest-mode) .team-hd-lbl{font-size:.85rem;letter-spacing:.3px;}
+body:not(.guest-mode) .waiting-team{background:#fff;border-color:#cddbd7;}
+body:not(.guest-mode) .universal-undo-btn{background:#163b39;color:white;border-color:#163b39;min-height:48px;}
+body:not(.guest-mode) .universal-undo-btn .uu-sub{color:#c6ddd8;}
+body:not(.guest-mode) .universal-undo-btn:active{transform:translateX(-50%);}
+#v7OperatorBar,#v7ActionBar{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;background:#fff;border-bottom:1px solid #dce7e5;align-items:center;}
+#v7OperatorBar[hidden],#v7Advanced[hidden],body.guest-mode #v7ActionBar{display:none!important;}
+#v7LeaseLabel{font-size:.7rem;flex:1;min-width:100px;color:#456560;}
+#v7OperatorBar button,#v7ActionBar button,.v7-btn{background:#e8f1ee;color:#164b40;border:1px solid #c7dcd5;border-radius:8px;min-height:44px;padding:7px 10px;font:600 .78rem system-ui;cursor:pointer;touch-action:manipulation;}
+#v7ActionBar button{flex:1;white-space:normal;}#v7ActionBar button:last-child{background:#146653;color:white;}
+body.v7-readonly:not(.guest-mode) .pr-plus,body.v7-readonly:not(.guest-mode) #timerBtn{opacity:.35;pointer-events:none;}
+body.v7-referee:not(.guest-mode) #belowTeamsBar,body.v7-referee:not(.guest-mode) #landscapeHistory,body.v7-referee:not(.guest-mode) #statsBtn{display:none!important;}
+.v7-dialog{width:min(94vw,560px);max-height:88dvh;border:1px solid #c7dcd5;border-radius:15px;background:#fff;color:#163532;padding:0;overflow:auto;margin:auto;}
+.v7-dialog::backdrop{background:#0b211dc4;}.v7-dialog header{position:sticky;top:0;background:#fff;padding:12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dce7e5;gap:8px;z-index:1;}.v7-dialog h2{font:650 1.05rem system-ui;}.v7-dialog-body{padding:12px;display:grid;gap:9px;font:normal .88rem/1.5 system-ui;}.v7-dialog-body select,.v7-dialog-body input{min-height:44px;padding:8px;border:1px solid #c7dcd5;border-radius:8px;max-width:100%;font-size:16px;}.v7-event{display:grid;gap:5px;padding:10px;border:1px solid #dce7e5;border-radius:8px;}.v7-event small{color:#536e69;}.v7-table{width:100%;border-collapse:collapse;font-size:.75rem;}.v7-table th,.v7-table td{text-align:center;border-bottom:1px solid #dce7e5;padding:5px 2px;}.v7-table td:first-child{text-align:left;}
+body:not(.guest-mode) #assistPickerOverlay .add-temp-box{max-height:90dvh;}body:not(.guest-mode) #assistList>div{min-height:48px;overflow-wrap:anywhere;}
+@media(max-width:360px){body:not(.guest-mode) .pr-plus{width:40px;}body:not(.guest-mode) .pr-name{font-size:.72rem;}}
+@media(orientation:landscape){body:not(.guest-mode) .universal-undo-btn:active{transform:none;}body:not(.guest-mode) #v7ActionBar button{min-height:36px;}body:not(.guest-mode) .sc-n{font-size:2.6rem;}}

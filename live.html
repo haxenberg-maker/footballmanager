@@ -2,7 +2,7 @@
 <html lang="ro">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Live · Arena Friends FC</title>
@@ -485,6 +485,7 @@ body.has-bottom-bar{padding-bottom:80px;}
     .score-wrap{padding:3px 12px 0;}
 }
 </style>
+<link rel="stylesheet" href="live-v7.css?v=20261130g">
 </head>
 <body class="guest-mode">
 
@@ -527,6 +528,8 @@ body.has-bottom-bar{padding-bottom:80px;}
 </div>
 
 <div id="landscapeLeft">
+<div id="v7OperatorBar" hidden><span id="v7LeaseLabel">Conectare…</span><button id="v7Claim" onclick="v7Claim(v7CanWrite())">Preia</button><button id="v7Wake" onclick="v7WakeToggle()">Ține ecranul aprins</button></div>
+<div id="v7ActionBar"><button class="v7-operator" onclick="v7Tools()">Instrumente</button><button class="v7-operator" id="v7Mode" onclick="v7Referee=!v7Referee;v7Render()">Mod arbitru</button><button class="v7-operator" id="v7Advanced" onclick="v7AdvancedDialog()" hidden>+ Eveniment</button><button class="v7-operator" onclick="openFinalize()">Finalizează</button></div>
 <div class="timer-bar">
   <button class="timer-btn start" id="timerBtn" onclick="timerToggle()">▶ Start</button>
   <div class="timer-display" id="timerDisplay">00:00</div>
@@ -624,10 +627,11 @@ body.has-bottom-bar{padding-bottom:80px;}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="live-v7.js?v=20261130g"></script>
 <script>
 const SB_URL = 'https://lfnumwbjikiyngdxsgrk.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxmbnVtd2JqaWtpeW5nZHhzZ3JrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDQ1MzEsImV4cCI6MjA5MDA4MDUzMX0.BrrmEHnOwa66hDqN-GhYCyqHqOqTAV7dswjcOVxx-wc';
-const sb = window.supabase.createClient(SB_URL, SB_KEY);
+const sb = window.supabase.createClient(SB_URL, SB_KEY,{global:{headers:{'x-arena-operator':v7Token}}});
 
 // ── Admin auth via Supabase Auth (real login, matches index.html/app.js) ──
 const ADMIN_EMAILS = ['evoluttionofall@gmail.com', 'arbitru@bpf.ro'];
@@ -680,10 +684,12 @@ async function submitCode() {
     document.getElementById('adminBadge').style.display = 'inline-block';
     document.getElementById('loginKeyBtn').style.display = 'none';
     showToast(`👋 Admin autentificat!`);
+    await v7Claim(false,true);
     render();
 }
 
 async function logoutAdmin() {
+    await v7Claim(true,true);
     await sb.auth.signOut();
     isLiveAdmin = false;
     document.getElementById('adminBadge').style.display = 'none';
@@ -869,7 +875,7 @@ function discardPendingGoals() { pendingGoals().forEach(g => g.cid && deadCids.a
 
 function saveJournal() {
     try {
-        if (!isLiveAdmin || !liveState) return;
+        if (!v7CanWrite() || !liveState) return;
         const json = JSON.stringify({
             ts: Date.now(),
             match_started_at: liveState.match_started_at || null,
@@ -895,25 +901,15 @@ async function findGoalInDb(g) {
     if (error) throw error;
     const taken = new Set(goals.filter(x => !isTmpGoal(x)).map(x => x.id));
     return (data || []).find(r => !taken.has(r.id) && (
-        (r.client_id && r.client_id === g.cid) ||
-        (!r.client_id && r.player_name === g.player_name && r.team === g.team
-            && (r.minute ?? null) === (g.minute ?? null) && (r.assist_name || null) === (g.assist_name || null))
+        r.client_id && r.client_id === g.cid
     )) || null;
 }
 
 async function insertGoalRow(g) {
     let base = { slot: SLOT, player_name: g.player_name, team: g.team, minute: g.minute ?? null,
-                 assist_name: g.assist_name || null, created_at: g.created_at };
+                 assist_name: g.assist_name || null, identity_player_id:g.identity_player_id||v7PlayerRef(g.player_name), identity_assist_id:g.identity_assist_id||v7PlayerRef(g.assist_name), created_at: g.created_at };
     const build = () => GOAL_CID_OK ? { ...base, client_id: g.cid } : base;
     let r = await withTimeout(sb.from('live_goals').insert(build()).select().single());
-    if (r.error && /client_id/i.test(r.error.message || '') && r.error.code !== '23505') {
-        GOAL_CID_OK = false;
-        r = await withTimeout(sb.from('live_goals').insert(build()).select().single());
-    }
-    if (r.error && /assist_name/i.test(r.error.message || '')) {
-        const { assist_name, ...noAssist } = base; base = noAssist;
-        r = await withTimeout(sb.from('live_goals').insert(build()).select().single());
-    }
     if (r.error && r.error.code === '23505') {            // client_id deja în DB → adoptăm rândul
         const ex = await findGoalInDb(g);
         if (ex) return ex;
@@ -923,7 +919,7 @@ async function insertGoalRow(g) {
 }
 
 async function flushGoalOutbox() {
-    if (_flushing || !pendingGoals().length) return;
+    if (!v7CanWrite() || _flushing || !pendingGoals().length) return;
     _flushing = true;
     const tried = new Set();
     try {
@@ -1114,9 +1110,10 @@ function applyTeamColors() {
 
 async function patchState(patch) {
     // Apply locally immediately — no waiting for Realtime roundtrip
-    liveState = { ...liveState, ...patch };
+    if(!v7Guard())throw Error('Control operator indisponibil');
     const { error } = await sb.from('live_state').update(patch).eq('id', SLOT);
-    if (error) console.error('patchState:', error.message);
+    if (error) throw Error(error.message);
+    liveState = { ...liveState, ...patch }; v7Render();
 }
 
 // ── Roster per meci ───────────────────────────────────────────────
@@ -1162,6 +1159,7 @@ function stopLocalTimerTick() {
 }
 
 async function timerToggle() {
+    if (!v7Guard() || v7Draft) return;
     if (!liveState) return;
     const st = liveState.timer_status;
     if (st === 'idle' || st === 'paused') {
@@ -1277,7 +1275,7 @@ function updateRoundTimerBar() {
 
 async function onRoundTimeout() {
     cancelRoundTimeout();
-    if (!liveState?.three_team_mode) return;
+    if (!v7CanWrite() || v7Draft || isSaving || document.getElementById('dialogOverlay').classList.contains('show') || !liveState?.three_team_mode) return;
     const bench = players.filter(p => p.status === 'bench');
     if (!bench.length) return;
     if (navigator.vibrate) navigator.vibrate([300,100,300]);
@@ -1421,6 +1419,7 @@ async function toggleThreeTeam() {
 }
 
 async function changeThreshold(d) {
+    if (!v7Guard() || v7Draft) return;
     if (!liveState) return;
     const v = Math.max(1, Math.min(20, (liveState.goal_threshold||2) + d));
     // Update UI immediately — don't wait for Realtime roundtrip
@@ -1430,6 +1429,7 @@ async function changeThreshold(d) {
     await sb.from('live_state').update({ goal_threshold: v }).eq('id',SLOT);
 }
 async function changeTimeLimitMin(d) {
+    if (!v7Guard() || v7Draft) return;
     if (!liveState) return;
     const v = Math.max(1, Math.min(90, (liveState.time_limit_min||10) + d));
     // Update UI immediately
@@ -1443,7 +1443,7 @@ async function changeTimeLimitMin(d) {
 
 // ── Goal rotation check ───────────────────────────────────────────
 async function checkGoalRotation() {
-    if (!liveState?.three_team_mode) return;
+    if (!v7CanWrite() || v7Draft || !liveState?.three_team_mode) return;
     if (!players.filter(p => p.status === 'bench').length) return;
     const threshold = liveState.goal_threshold || 2;
     const conc = getRoundConceded();
@@ -1483,7 +1483,7 @@ async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penalty
     const oG = roundGoals.filter(g => g.team === 'orange').length;
     const gG = roundGoals.filter(g => g.team === 'green').length;
     const durationSec = Math.max(0, calcRoundElapsedSec(liveState));
-    const num = rounds.length + 1;
+    const num = rounds.reduce((n,r)=>Math.max(n,Number(r.num)||0),0)+1;
     // ID-ul echipei care IESE (merge pe bancă) — salvat explicit, nu dedus din scor
     const loserTeamId = loserColor === 'orange' ? oTid : gTid;
 
@@ -1513,10 +1513,7 @@ async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penalty
         }, { label: 'tură ' + num });
     } catch(e) {
         console.error('saveRound:', e.message);
-        // Push with temp id so UI updates even if DB tot a eșuat după reîncercări
-        rounds.push({ ...roundData, id: 'tmp_' + Date.now() });
-        renderTureHistory();
-        return rounds[rounds.length-1].id;
+        throw Error('Tura nu a fost confirmată în DB. Golurile rămân păstrate: '+e.message);
     }
     if (data && !rounds.some(r => r.id === data.id)) rounds.push(data);
     renderTureHistory();
@@ -1525,6 +1522,7 @@ async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penalty
 
 // ── Rotation ──────────────────────────────────────────────────────
 async function doRotation(loserColor, reason, penaltyWinnerId = null, penaltyShots = null) {
+    if (!v7Guard() || v7Draft) return;
     if (isSaving) return;
     isSaving = true;
 
@@ -1541,6 +1539,8 @@ async function doRotation(loserColor, reason, penaltyWinnerId = null, penaltySho
             roundStartSec: liveState.round_start_sec,
         };
 
+        await flushGoalOutbox();
+        if(_flushing||pendingGoals().length)throw Error('Goluri în curs de sincronizare. Reîncearcă.');
         // 1. Save round FIRST (before any swap)
         const savedRoundId = await saveRoundToDB(loserColor, reason, penaltyWinnerId, penaltyShots);
         preSnapshot.roundId = savedRoundId;
@@ -1606,6 +1606,7 @@ async function doRotation(loserColor, reason, penaltyWinnerId = null, penaltySho
 }
 
 async function manualSwap(loserColor) {
+    if (!v7Guard() || v7Draft) return;
     cancelRoundTimeout();
     await doRotation(loserColor, 'manual');
 }
@@ -1613,6 +1614,7 @@ async function manualSwap(loserColor) {
 // ── Anulează ultima rotație — reface statusurile jucătorilor, scorul turei anterioare
 //    și identitatea echipelor (color_map), și șterge tura salvată în DB ──
 async function undoRotation(snap) {
+    if (!v7Guard() || v7Draft) return;
     if (!snap) { showToast('⚠️ Nimic de anulat.'); return; }
     cancelRoundTimeout();
     try {
@@ -1657,19 +1659,21 @@ async function undoRotation(snap) {
 
 // ── Load all data ─────────────────────────────────────────────────
 async function loadAll() {
-    const [{ data: st }, { data: pl }, { data: gl }] = await Promise.all([
+    const [stRes,plRes,glRes] = await Promise.all([
         sb.from('live_state').select('*').eq('id', SLOT).single(),
         sb.from('players').select('id,name,status').order('name'),
         sb.from('live_goals').select('*').eq('slot', SLOT).order('created_at', { ascending: true }),
     ]);
+    if(stRes.error||plRes.error||glRes.error)throw Error((stRes.error||plRes.error||glRes.error).message);
+    const st=stRes.data,pl=plRes.data,gl=glRes.data;
     liveState = st;
     players   = pl || [];
     goals     = mergeDbGoals(gl);
     restoreFromJournal();
     applyRoster();
     // Fetch rounds (all current - cleared on each new match start)
-    const { data: rd } = await sb.from('live_rounds').select('*').eq('slot', SLOT).order('num', { ascending: true });
-    rounds = rd || [];
+    const { data: rd,error:rdErr } = await sb.from('live_rounds').select('*').eq('slot', SLOT).order('num', { ascending: true });
+    if(rdErr)throw Error(rdErr.message);rounds = rd || [];
     render();
     applyTimerUI(liveState);
     updateUniversalUndoBtn();
@@ -1682,6 +1686,7 @@ function render() {
     if (!liveState) return;
     saveJournal();
     document.body.classList.toggle('guest-mode', !isLiveAdmin);
+    v7Render();
     applyTeamColors(); // set --o, --g CSS vars from team configs
     const st   = liveState;
     const mode = st.three_team_mode;
@@ -1740,7 +1745,7 @@ function render() {
     // (bara veche de undo a fost înlocuită de butonul universal fix, vezi updateUniversalUndoBtn())
 
     // Finalize button
-    _canFinalize = realGoals.length > 0 || rounds.length > 0;
+    _canFinalize = !!st.match_started_at && (calcElapsedSec(st)>0 || realGoals.length>0 || rounds.length>0);
 
     // 3-team mode indicator (acum în meniul de setări)
     const amThreeVal = document.getElementById('amThreeVal');
@@ -1781,10 +1786,10 @@ function render() {
             const removeTempBtn = isTemp ? `<button onclick="removeTempPlayer('${p.id}')" style="background:none;border:none;color:#6b5840;font-size:.7rem;cursor:pointer;padding:0 4px;flex-shrink:0;" title="Elimină jucător temporar">✕</button>` : '';
             const plusDisabled = matchStarted ? '' : 'disabled style="opacity:.3;pointer-events:none;" title="Apasă ▶ Start Meci mai întâi"';
             return '<div class="pr">'
-                + `<div class="pr-name" style="${isTemp?'color:#8a6307;':''}" title="${p.name}">${displayName}${tempBadge}${astBadge}</div>`
+                + `<div class="pr-name" style="${isTemp?'color:#8a6307;':''}" title="${v7Escape(p.name)}">${v7Escape(displayName)}${tempBadge}${astBadge}</div>`
                 + removeTempBtn
                 + '<div class="pr-cnt'+(cnt?' has':'')+'">'+( cnt||'·' )+'</div>'
-                + `<button class="pr-plus" ${plusDisabled} onclick="confirmGoal('${p.name}','${team}')">+</button>`
+                + `<button class="pr-plus" ${plusDisabled} onclick="v7GoalById('${String(p.id).replace(/[^a-zA-Z0-9_-]/g,'')}','${team}')">+</button>`
                 + '</div>';
         }).join('');
 
@@ -2109,20 +2114,13 @@ function toggleLog() {
 let _pendingGoal = null;
 
 function confirmGoal(name, team) {
-    if (_goalBusy) return;
+    if (!v7Guard() || isSaving || v7Draft || _assistDone || _goalBusy || document.getElementById('dialogOverlay').classList.contains('show')) return;
     if (!liveState?.match_started_at) {
         showToast('⏱ Apasă mai întâi ▶ Start Meci');
         if (navigator.vibrate) navigator.vibrate(60);
         return;
     }
-    _pendingGoal = { name, team };
-    const hex = getTeamHex(team);
-    const tName = getTeamName(team);
-    document.getElementById('gcName').textContent = name;
-    document.getElementById('gcTeam').textContent = tName;
-    document.getElementById('gcTeam').style.color = hex;
-    document.getElementById('gcDot').style.background = hex;
-    document.getElementById('goalConfirmOverlay').classList.add('show');
+    openAssistPicker(name, team, (assistName) => addGoal(name, team, assistName));
 }
 function cancelGoalConfirm() {
     document.getElementById('goalConfirmOverlay').classList.remove('show');
@@ -2145,16 +2143,9 @@ function openAssistPicker(name, team, onDone) {
 
     _assistDone = onDone;
     const hex = getTeamHex(team);
-    const list = teammates.map(p => `
-        <div onclick="pickAssist('${p.name.replace(/'/g,"\\'")}')"
-            style="display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:9px;border:1px solid #e3d3ac;background:#fffaf0;cursor:pointer;touch-action:manipulation;margin-bottom:6px;-webkit-tap-highlight-color:transparent;">
-            <div style="width:30px;height:30px;border-radius:50%;background:${hex}22;border:1px solid ${hex}44;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue',sans-serif;font-size:.9rem;color:${hex};flex-shrink:0;">${p.name[0]}</div>
-            <div style="flex:1;font-weight:700;font-size:.88rem;color:#3a2f1f;">${p.name}</div>
-            <span style="color:#7d6849;">›</span>
-        </div>`).join('');
-
+    const list=document.getElementById('assistList');list.replaceChildren();
+    teammates.forEach(p=>{const b=document.createElement('button');b.type='button';b.className='v7-btn';b.textContent=p.name;b.onclick=()=>pickAssist(p.name);list.append(b);});
     document.getElementById('apTitle').textContent = 'Cine a dat assist? — ⚽ ' + name;
-    document.getElementById('assistList').innerHTML = list;
     document.getElementById('assistPickerOverlay').classList.add('show');
 }
 function pickAssist(assistName) {
@@ -2178,7 +2169,7 @@ function cancelAssistPicker() {
 
 let _goalBusy = false;
 async function addGoal(name, team, assistName) {
-    if (_goalBusy) return;
+    if (!v7Guard() || isSaving || v7Draft || _goalBusy) return;
     _goalBusy = true;
     setTimeout(() => { _goalBusy = false; }, 900);
 
@@ -2188,7 +2179,7 @@ async function addGoal(name, team, assistName) {
         ? Math.floor(calcElapsedSec(liveState) / 60) : null;
     // Golul intră IMEDIAT în telefon (cu client-id) și rămâne acolo până DB-ul îl confirmă.
     const cid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    goals.push({ id: 'tmp_' + cid, cid, player_name: name, team, minute, assist_name: assistName || null, created_at: new Date().toISOString() });
+    goals.push({ id: 'tmp_' + cid, cid, player_name: name, identity_player_id:v7PlayerRef(name), team, minute, assist_name: assistName || null, identity_assist_id:v7PlayerRef(assistName), created_at: new Date().toISOString() });
     render(); bump(team); showGoalBanner(name, team, assistName);
     const astLbl = assistName ? ` (assist: ${assistName})` : '';
     lastAction = { type:'goal', label:`Ultimul gol: ${name}${astLbl}`, undo: undoLast };
@@ -2207,6 +2198,7 @@ async function addGoal(name, team, assistName) {
 }
 
 async function removeGoal(name, team) {
+    if (!v7Guard() || v7Draft) return;
     const arr = [...goals].map((g,i)=>({g,i})).filter(({g})=>g.player_name===name&&g.team===team&&!String(g.id).startsWith('tmp_'));
     if (!arr.length) return;
     const { g, i } = arr[arr.length-1];
@@ -2231,6 +2223,7 @@ function updateUniversalUndoBtn(){
     }
 }
 async function universalUndo(){
+    if (!v7Guard() || v7Draft) return;
     if (!lastAction) return;
     const action = lastAction;
     lastAction = null;
@@ -2240,6 +2233,7 @@ async function universalUndo(){
 }
 
 async function undoLast() {
+    if (!v7Guard() || v7Draft) return;
     const lastG = goals[goals.length-1];
     if (!lastG) return;
     if (isTmpGoal(lastG) && lastG.cid) deadCids.add(lastG.cid);
@@ -2363,7 +2357,7 @@ function computeLiveStats() {
         const roundG = getRoundGoals();
         const oG = roundG.filter(g=>g.team==='orange').length;
         const gG = roundG.filter(g=>g.team==='green').length;
-        if (oG>0 || gG>0) {
+        if (oG>0 || gG>0 || (liveState?.match_started_at && calcRoundElapsedSec(liveState)>0)) {
             allRoundsForStats.push({
                 team_a_id: getTeamIdByColor('orange')||'teamA',
                 team_b_id: getTeamIdByColor('green')||'teamB',
@@ -2463,13 +2457,14 @@ function openLiveStats(){
 
 let _canFinalize = false;
 function openFinalize() {
-    if (!_canFinalize) { showToast('Nu sunt goluri sau ture înregistrate încă'); return; }
+    if (!v7Guard() || v7Draft) return;
+    if (!liveState?.match_started_at || !(calcElapsedSec(liveState)>0 || goals.length || rounds.length)) { showToast('Meciul nu a început.'); return; }
     const mode = getThreeTeamMode();
     const allRounds = rounds.map(r => ({...r}));
     const roundG = mode ? getRoundGoals() : [];
     const oG = roundG.filter(g=>g.team==='orange').length;
     const gG = roundG.filter(g=>g.team==='green').length;
-    if (mode && (oG>0||gG>0)) {
+    if (mode && (oG>0||gG>0||(liveState?.match_started_at&&calcRoundElapsedSec(liveState)>0))) {
         const curOTid = getTeamIdByColor('orange')||'teamA';
         const curGTid = getTeamIdByColor('green')||'teamB';
         // Tura curentă (neîncheiată) e inclusă ca "tură finală" la finalizarea
@@ -2695,296 +2690,8 @@ function getDurationWeight(durationSec) {
     if (!durationSec || durationSec <= 0) return 1.0;
     return Math.min(1.0, Math.max(0.5, durationSec / (15 * 60)));
 }
-async function finalizeMatch3Team(pairs) {
-    if (isSaving) return;
-    isSaving = true;
-    lastAction = null; updateUniversalUndoBtn();
-    document.querySelectorAll('.dia-confirm').forEach(b=>{b.disabled=true;b.textContent='⏳ Se salvează...';});
-    closeDialog();
-    const today = new Date().toLocaleDateString('ro-RO',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'.');
-    try {
-        await flushGoalOutbox();
-        backupBeforeFinalize('3team');
-        let savedCount = 0, failedPairs = 0;
-        const pairResults = [];
-        // perechi deja salvate într-o încercare anterioară (ca să nu se dubleze la „Reîncearcă")
-        const savedKey = 'live_saved_pairs_' + SLOT + '_' + (liveState?.match_started_at || 'x');
-        let savedPairs = [];
-        try { savedPairs = JSON.parse(localStorage.getItem(savedKey) || '[]'); } catch(_) {}
-        for (const pair of pairs) {
-            if (!pair.a_players.length || !pair.b_players.length) continue;
-            const nA = getTeamNameById(pair.team_a_id);
-            const nB = getTeamNameById(pair.team_b_id);
-            const sA = pair.score_a, sB = pair.score_b;
-            const winner = sA > sB ? nA : sB > sA ? nB : 'Egal';
-            const aWon = sA > sB, bWon = sB > sA;
-            const goalsImbalanced = Math.abs(pair.goals_a - pair.goals_b) >= 3;
-            pairResults.push({ nA, nB, sA, sB });
-            const pairKey = pair.team_a_id + '-' + pair.team_b_id;
-            if (savedPairs.includes(pairKey)) { savedCount++; continue; }
-
-            // ── Coloana corectă per teamId ──
-            const getColumn = (teamId) => {
-                if (teamId === 'teamA') return 'orange';
-                if (teamId === 'teamB') return 'green';
-                if (teamId === 'teamC') return 'black';
-                const name = getTeamNameById(teamId).toLowerCase();
-                if (name.includes('portocaliu')) return 'orange';
-                if (name.includes('verde')) return 'green';
-                return 'black';
-            };
-            const colA = getColumn(pair.team_a_id);
-            const colB = getColumn(pair.team_b_id);
-
-            const base_payload = {
-                date: today, winner, score: sA + ':' + sB, imbalanced: goalsImbalanced,
-                orange_players: colA==='orange' ? pair.a_players : colB==='orange' ? pair.b_players : [],
-                green_players:  colA==='green'  ? pair.a_players : colB==='green'  ? pair.b_players : [],
-                black_players:  colA==='black'  ? pair.a_players : colB==='black'  ? pair.b_players : [],
-                team_a_id: pair.team_a_id, team_b_id: pair.team_b_id,
-                started_at: liveState?.match_started_at || null, ended_at: new Date().toISOString(),
-                goals_total_a: pair.goals_a, goals_total_b: pair.goals_b,
-            };
-            const roundsDetail = pair.rounds.map(r => {
-                const aIsA = (r.team_a_id === pair.team_a_id);
-                const loserName = r.loser_team_id === pair.team_a_id ? nA
-                                 : r.loser_team_id === pair.team_b_id ? nB : null;
-                const penWinnerName = r.penalty_winner_id === pair.team_a_id ? nA
-                                     : r.penalty_winner_id === pair.team_b_id ? nB : null;
-                // Loviturile de departajare se joacă mereu între cele 2 echipe aflate
-                // pe teren în acea tură (etichetate 'orange'/'green' în timp real).
-                // Remapăm la culoarea CANONICĂ a acestui rând de istoric (colA/colB),
-                // ca să se potrivească exact cu orange_players/green_players de mai sus.
-                const remapPenTeam = (shotTeam) => {
-                    if (shotTeam === 'orange') return aIsA ? colA : colB;
-                    return aIsA ? colB : colA; // 'green'
-                };
-                return {
-                    num: r.num,
-                    score_a: aIsA ? r.score_a : r.score_b,
-                    score_b: aIsA ? r.score_b : r.score_a,
-                    end_reason: r.end_reason,
-                    duration_sec: r.duration_sec || 0,
-                    loser_name: loserName,
-                    penalty_winner_name: r.end_reason === 'penalty' ? penWinnerName : null,
-                    penalty_shots: r.end_reason === 'penalty' && Array.isArray(r.penalty_shots)
-                        ? r.penalty_shots.map(s => ({ ...s, team: remapPenTeam(s.team) }))
-                        : null,
-                    // Golurile marcate ÎN ACEASTĂ TURĂ, remapate la culoarea canonică a
-                    // rândului de istoric (colA/colB) — necesar pentru a arăta în clasament
-                    // exact ca la live: cine a marcat, în ce tură, la ce minut.
-                    goals: Array.isArray(r.goals)
-                        ? r.goals.map(g => ({ player_name: g.player_name, team: remapPenTeam(g.team), minute: g.minute ?? null }))
-                        : [],
-                };
-            });
-
-            let { data: mh, error: mhErr } = await sb.from('match_history')
-                .insert({ ...base_payload, rounds_detail: roundsDetail }).select().single();
-            if (mhErr) {
-                const retry = await sb.from('match_history').insert(base_payload).select().single();
-                mh = retry.data; mhErr = retry.error;
-            }
-            if (mhErr) { console.warn('pair save err:', mhErr.message); failedPairs++; continue; }
-
-            if (mh?.id && pair.all_goals.length) {
-                try {
-                    const { error: mgErr } = await sb.from('match_goals').insert(pair.all_goals.map(g => ({
-                        match_id: mh.id, player_name: g.player_name,
-                        team: g.canon_team === 'a' ? colA : colB,
-                        goals: 1, goals_conceded: 0, minute: g.minute ?? null,
-                        assist_name: g.assist_name || null,
-                        assist_minute: g.assist_name ? (g.minute ?? null) : null,
-                    })));
-                    if (mgErr && /assist_(name|minute)/i.test(mgErr.message || '')) {
-                        // Coloanele assist_name/assist_minute nu există încă în match_goals —
-                        // salvăm golurile oricum, fără assist, ca să nu se piardă istoricul.
-                        console.warn('assist columns lipsă în match_goals, reîncerc fără ele:', mgErr.message);
-                        showToast('⚠️ Coloane assist lipsă în match_goals — goluri salvate fără assist');
-                        await sb.from('match_goals').insert(pair.all_goals.map(g => ({
-                            match_id: mh.id, player_name: g.player_name,
-                            team: g.canon_team === 'a' ? colA : colB,
-                            goals: 1, goals_conceded: 0, minute: g.minute ?? null,
-                        })));
-                    }
-                } catch(e) {}
-                const sc = {}; const as_ = {};
-                pair.all_goals.forEach(g=>{
-                    sc[g.player_name]=(sc[g.player_name]||0)+1;
-                    if (g.assist_name) as_[g.assist_name]=(as_[g.assist_name]||0)+1;
-                });
-                const mvpE = Object.entries(sc).sort((a,b)=>b[1]-a[1]||(as_[b[0]]||0)-(as_[a[0]]||0))[0];
-                if (mvpE) { try { await sb.from('mvp_votes').insert({match_id:mh.id,voter:'system',mvp_player_name:mvpE[0],mvp_type:'goals'}); } catch(e){} }
-            }
-
-            // Golurile de la penalty se salvează SEPARAT, marcate cu is_penalty:true —
-            // rămân în match_goals (pentru istoric/clasament), dar tăgăduite ca să nu
-            // se adune la golurile normale nicăieri. Insert separat, best-effort: dacă
-            // baza de date nu are încă migrarea pentru coloana is_penalty, eșuează
-            // silențios fără să afecteze salvarea golurilor normale de mai sus.
-            if (mh?.id && pair.all_penalty_goals && pair.all_penalty_goals.length) {
-                try {
-                    await sb.from('match_goals').insert(pair.all_penalty_goals.map(g => ({
-                        match_id: mh.id, player_name: g.player_name,
-                        team: g.canon_team === 'a' ? colA : colB,
-                        goals: 1, goals_conceded: 0, minute: null, is_penalty: true,
-                    })));
-                } catch(e) { console.warn('penalty goals not saved (migrarea is_penalty?):', e.message); }
-            }
-
-            for (const name of [...pair.a_players, ...pair.b_players]) {
-                const p = players.find(x=>x.name===name); if(!p) continue;
-                const inA = pair.a_players.includes(name);
-                const won = inA ? aWon : bWon;
-                const pGoals = pair.all_goals.filter(g=>g.player_name===name).length;
-                const pPenGoals = (pair.all_penalty_goals||[]).filter(g=>g.player_name===name).length;
-                const pConceded = inA ? pair.goals_b : pair.goals_a;
-                try {
-                    const {data:cur} = await sb.from('players')
-                        .select('wins,games,match_history,total_goals,total_goals_conceded,last_imbalance_loss')
-                        .eq('id',p.id).single();
-                    if(cur) {
-                        const newImb = (!won && goalsImbalanced)
-                            ? (cur.last_imbalance_loss||0)+1 : won ? 0 : (cur.last_imbalance_loss||0);
-                        await sb.from('players').update({
-                            wins:(cur.wins||0)+(won?1:0), games:(cur.games||0)+1,
-                            match_history:[...(cur.match_history||[]),won?'W':'L'].slice(-20),
-                            total_goals:(cur.total_goals||0)+pGoals,
-                            total_goals_conceded:(cur.total_goals_conceded||0)+pConceded,
-                            last_imbalance_loss: newImb,
-                        }).eq('id',p.id);
-                    }
-                } catch(e){}
-                // Statistică SEPARATĂ pentru goluri la penalty — best-effort, nu atinge total_goals.
-                if (pPenGoals > 0) {
-                    try {
-                        const {data:curP} = await sb.from('players').select('total_penalty_goals').eq('id',p.id).single();
-                        await sb.from('players').update({ total_penalty_goals: (curP?.total_penalty_goals||0) + pPenGoals }).eq('id',p.id);
-                    } catch(e) { console.warn('total_penalty_goals not updated (migrarea?):', e.message); }
-                }
-            }
-            savedPairs.push(pairKey);
-            try { localStorage.setItem(savedKey, JSON.stringify(savedPairs)); } catch(_) {}
-            savedCount++;
-        }
-        if (failedPairs > 0) {
-            // NU ștergem nimic din live: golurile/turele rămân ca să poți reîncerca „Finalizează".
-            isSaving = false;
-            showToast(`⚠️ ${failedPairs} meci(uri) NU s-au salvat — datele din live sunt păstrate, apasă din nou Finalizează`);
-            return;
-        }
-        try { localStorage.removeItem(savedKey); } catch(_) {}
-        discardPendingGoals();
-        await sb.from('live_goals').delete().eq('slot', SLOT);
-        await sb.from('live_rounds').delete().eq('slot', SLOT);
-        await patchState({timer_status:'idle',timer_elapsed_ms:0,timer_started_at:null,
-            three_team_mode:false,color_map:{},round_start_sec:0,match_started_at:null});
-        rounds=[]; goals=[]; saveJournal(); editPairs=[]; editRounds=[];
-        render(); applyTimerUI(liveState);
-        showToast(`✅ ${savedCount} meciuri salvate cu echipele corecte!`);
-        const shareLines = pairResults.map(r => `⚽ ${r.nA} ${r.sA}:${r.sB} ${r.nB}`);
-        const shareText = `⚽ Arena FC — ${today}\n\n` + shareLines.join('\n');
-        showResultShare('🏁 Meci Finalizat', shareText, shareText);
-        isSaving = false;
-    } catch(e){ isSaving=false; showToast('⚠️ '+e.message); console.error(e); }
-}
-
-
-// ── Finalize 2-team: 1 meci ───────────────────────────────────────
-async function finalizeMatch2Team(finalRounds) {
-    if (isSaving) return;
-    isSaving = true;
-    lastAction = null; updateUniversalUndoBtn();
-    document.querySelectorAll('.dia-confirm').forEach(b=>{b.disabled=true;b.textContent='⏳ Se salvează...';});
-    closeDialog();
-    const today = new Date().toLocaleDateString('ro-RO',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'.');
-    try {
-        await flushGoalOutbox();          // încearcă să trimită golurile rămase; dacă nu merge, le folosim din telefon
-        backupBeforeFinalize('2team');
-        const orange=players.filter(p=>p.status==='orange').map(p=>p.name);
-        const green=players.filter(p=>p.status==='green').map(p=>p.name);
-        const realGoals=goals.slice();
-        const goalMap={};const assistMap2={};
-        realGoals.forEach(g=>{
-            if(!goalMap[g.player_name])goalMap[g.player_name]={count:0,team:g.team};
-            goalMap[g.player_name].count++;
-            if(g.assist_name) assistMap2[g.assist_name]=(assistMap2[g.assist_name]||0)+1;
-        });
-        const oScore=realGoals.filter(g=>g.team==='orange').length;
-        const gScore=realGoals.filter(g=>g.team==='green').length;
-        const winner=oScore>gScore?'orange':gScore>oScore?'green':'draw';
-        const winnerLabel=winner==='orange'?getTeamName('orange'):winner==='green'?getTeamName('green'):'Egal';
-        const imbalanced=Math.abs(oScore-gScore)>=3;
-        let endedAt=new Date().toISOString();
-        if(liveState?.match_started_at) endedAt=new Date(new Date(liveState.match_started_at).getTime()+calcElapsedSec(liveState)*1000).toISOString();
-        const{data:mh,error:mhErr}=await sb.from('match_history').insert({date:today,winner:winnerLabel,score:oScore+':'+gScore,imbalanced,orange_players:orange,green_players:green,started_at:liveState?.match_started_at||null,ended_at:endedAt}).select().single();
-        if(mhErr) throw mhErr;
-        if(mh?.id){
-            const mvpRows=[];
-            ['orange','green'].forEach(team=>{const tg=Object.entries(goalMap).filter(([,g])=>g.team===team).sort((a,b)=>b[1].count-a[1].count||(assistMap2[b[0]]||0)-(assistMap2[a[0]]||0));if(tg.length&&tg[0][1].count>0)mvpRows.push({match_id:mh.id,voter:'system',mvp_player_name:tg[0][0],mvp_type:'goals'});});
-            if(mvpRows.length){try{await sb.from('mvp_votes').insert(mvpRows);}catch(e){}}
-            if(realGoals.length) {
-                let { error: mgErr } = await sb.from('match_goals').insert(realGoals.map(g=>({match_id:mh.id,player_name:g.player_name,team:g.team,goals:1,goals_conceded:0,minute:g.minute??null,assist_name:g.assist_name||null,assist_minute:g.assist_name?(g.minute??null):null})));
-                if (mgErr && /assist_(name|minute)/i.test(mgErr.message || '')) {
-                    console.warn('assist columns lipsă în match_goals, reîncerc fără ele:', mgErr.message);
-                    showToast('⚠️ Coloane assist lipsă în match_goals — goluri salvate fără assist');
-                    ({ error: mgErr } = await sb.from('match_goals').insert(realGoals.map(g=>({match_id:mh.id,player_name:g.player_name,team:g.team,goals:1,goals_conceded:0,minute:g.minute??null}))));
-                }
-                if (mgErr) {
-                    // Nu lăsăm un meci gol în istoric: anulăm rândul și păstrăm tot în live (goluri + telefon) ca să reîncerci.
-                    try { await sb.from('match_history').delete().eq('id', mh.id); } catch(_) {}
-                    throw new Error('Golurile nu s-au salvat în DB — meciul NU a fost finalizat. Reîncearcă (golurile sunt păstrate).');
-                }
-            }
-        }
-        for(const name of [...orange,...green]){
-            const p=players.find(x=>x.name===name);if(!p)continue;
-            const inO=orange.includes(name);
-            const won=(inO&&winner==='orange')||(!inO&&winner==='green');
-            const lost=(inO&&winner==='green')||(!inO&&winner==='orange');
-            const pGoals=goalMap[name]?.count||0;
-            // #4: goluri concedute = golurile echipei adverse
-            const pConceded = inO ? gScore : oScore;
-            // #9: durată meci
-            const durSec = liveState?.match_started_at
-                ? Math.round((new Date(endedAt).getTime() - new Date(liveState.match_started_at).getTime())/1000)
-                : 0;
-            try{
-                const{data:cur}=await sb.from('players').select('wins,games,match_history,total_goals,total_goals_conceded,last_imbalance_loss').eq('id',p.id).single();
-                if(cur)await sb.from('players').update({
-                    wins:(cur.wins||0)+(won?1:0),
-                    games:(cur.games||0)+1,
-                    match_history:[...(cur.match_history||[]),won?'W':'L'],
-                    total_goals:(cur.total_goals||0)+pGoals,
-                    total_goals_conceded:(cur.total_goals_conceded||0)+pConceded,
-                    last_imbalance_loss:(lost&&imbalanced)?(cur.last_imbalance_loss||0)+1:won?0:(cur.last_imbalance_loss||0)
-                }).eq('id',p.id);
-            }catch(e){}
-        }
-        discardPendingGoals();
-        await sb.from('live_goals').delete().eq('slot', SLOT);
-        try{
-            const active=players.filter(p=>p.status==='orange'||p.status==='green');
-            const { data:nmRows } = await sb.from('next_match').select('id,is_active');
-            const actRow=(nmRows||[]).find(r=>r.is_active);
-            if(active.length && (actRow?actRow.id:1)===SLOT) await Promise.all(active.map(p=>sb.from('players').update({status:'bench'}).eq('id',p.id)));
-            active.forEach(p=>{ p.status='bench'; });
-            const rs=await sb.from('next_match').update({confirmed_ids:[],absent_ids:[],teams:null}).eq('id',SLOT);
-            if(rs.error) await sb.from('next_match').update({confirmed_ids:[],absent_ids:[]}).eq('id',SLOT);
-        }catch(e){}
-        await patchState({timer_status:'idle',timer_elapsed_ms:0,timer_started_at:null,match_started_at:null,round_start_sec:0});
-        goals=[];saveJournal();render();applyTimerUI(liveState);
-        const top=Object.entries(goalMap).sort((a,b)=>b[1].count-a[1].count||(assistMap2[b[0]]||0)-(assistMap2[a[0]]||0))[0];
-        const topAst=top?(assistMap2[top[0]]||0):0;
-        showToast('🏆 '+winnerLabel+' câștigă! '+(top?'🥇 MVP: '+top[0]+(topAst?' ('+topAst+' 🅰️)':''):''));
-        const scorerLines = Object.entries(goalMap).sort((a,b)=>b[1].count-a[1].count||(assistMap2[b[0]]||0)-(assistMap2[a[0]]||0))
-            .map(([name,g]) => `⚽ ${name} (${g.count===1?'1 gol':g.count+' goluri'}${assistMap2[name]?', '+assistMap2[name]+' assist'+(assistMap2[name]!==1?'uri':''):''})`);
-        const shareText = `⚽ Arena FC — ${today}\n🏆 ${winnerLabel} câștigă ${oScore}:${gScore}\n\n`
-            + (scorerLines.length ? scorerLines.join('\n') : 'Fără goluri înregistrate.');
-        showResultShare('🏆 '+winnerLabel+' câștigă!', shareText, shareText);
-        isSaving=false;
-    } catch(e){isSaving=false;showToast('⚠️ '+e.message);console.error(e);}
-}
+async function finalizeMatch3Team(pairs) { return v7Finalize(pairs,true); }
+async function finalizeMatch2Team(finalRounds) { return v7Finalize([],false); }
 // ── Jucători temporari ────────────────────────────────────────────
 let _addTempTeam = null;
 
@@ -3034,6 +2741,7 @@ function openAddTempPlayer(team) {
 }
 
 function addCustomTempPlayer() {
+    if (!v7Guard() || v7Draft) return;
     if (!_addTempTeam) return;
     const input = document.getElementById('customTempName');
     const name = (input?.value || '').trim();
@@ -3061,6 +2769,7 @@ function closeAddTemp() {
 }
 
 function addTempPlayer(sourceId, sourceName) {
+    if (!v7Guard() || v7Draft) return;
     if (!_addTempTeam) return;
     // Check not already added
     if (players.some(p => p._temp && p._sourceName === sourceName && p.status === _addTempTeam)) {
@@ -3081,6 +2790,7 @@ function addTempPlayer(sourceId, sourceName) {
 }
 
 function removeTempPlayer(tempId) {
+    if (!v7Guard() || v7Draft) return;
     const p = players.find(x => x.id === tempId);
     if (p) showToast(`✓ ${p.name} eliminat din echipă`);
     players = players.filter(x => x.id !== tempId);
@@ -3148,6 +2858,7 @@ function selectTransferTarget(slot) {
     renderTransferBody();
 }
 async function confirmTransfer() {
+    if (!v7Guard() || v7Draft) return;
     if (!_transferPlayer || !_transferTarget) return;
     const p = players.find(x=>x.id===_transferPlayer);
     if (!p) return;
@@ -3191,6 +2902,7 @@ function closeTeamSwapMenu() {
     document.getElementById('teamSwapOverlay').classList.remove('show');
 }
 async function doIdentitySwap(slotA, slotB) {
+    if (!v7Guard() || v7Draft) return;
     closeTeamSwapMenu();
     if (isSaving) return;
     const nameA = getTeamName(slotA), nameB = getTeamName(slotB);
@@ -3217,13 +2929,16 @@ async function doIdentitySwap(slotA, slotB) {
     showToast(`⇄ ${nameA} ↔ ${nameB} — identitate schimbată!`);
 }
 function confirmReset() {
+    if (!v7Guard() || v7Draft) return;
     document.getElementById('resetOverlay').classList.add('show');
 }
 async function doReset() {
+    if (!v7Guard() || v7Draft) return;
     document.getElementById('resetOverlay').classList.remove('show');
+    backupBeforeFinalize('reset');
     stopLocalTimerTick(); cancelRoundTimeout();
     try {
-        await Promise.all([
+        const resetResults=await Promise.all([
             sb.from('live_goals').delete().eq('slot', SLOT),
             sb.from('live_rounds').delete().eq('slot', SLOT),
             // IMPORTANT: NU atingem three_team_mode / color_map aici — ele descriu identitatea
@@ -3232,8 +2947,9 @@ async function doReset() {
             // cădea pe maparea implicită (orange→Portocaliu, green→Verde), care nu mai
             // corespundea cu echipele reale aflate pe teren după rotații anterioare.
             // Reset trebuie să șteargă doar scorul/cronometrul, nu echipele.
-            patchState({timer_status:'idle',timer_elapsed_ms:0,timer_started_at:null,round_start_sec:0,match_started_at:null}),
+            patchState({timer_status:'idle',timer_elapsed_ms:0,timer_started_at:null,round_start_sec:0,match_started_at:null,v7_events:[]}),
         ]);
+        const resetErr=resetResults.find(r=>r?.error);if(resetErr)throw Error(resetErr.error.message);
         rounds=[]; discardPendingGoals(); goals=[]; saveJournal();
         render(); applyTimerUI(liveState);
     } catch(e) { showToast('⚠️ '+e.message); }
@@ -3266,7 +2982,7 @@ function subscribe() {
             if (!goals.some(g => g.id === p.new.id)) {
                 if (p.new.client_id && deadCids.has(p.new.client_id)) return; // gol anulat între timp
                 let ti = p.new.client_id ? goals.findIndex(g => g.cid === p.new.client_id) : -1;
-                if (ti === -1 && !p.new.client_id) ti = goals.findIndex(g => String(g.id).startsWith('tmp_') && g.player_name===p.new.player_name);
+
                 if (ti !== -1) {
                     goals[ti] = p.new; // era optimistic pe device-ul care a marcat — banner deja arătat local
                 } else {
@@ -3276,6 +2992,7 @@ function subscribe() {
                 render(); bump(p.new.team);
             }
         })
+        .on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_goals'}, p => { if((p.new.slot||1)!==SLOT)return;goals=goals.map(g=>g.id===p.new.id?p.new:g);render(); })
         .on('postgres_changes',{event:'DELETE',schema:'public',table:'live_goals'}, () => {
             // Re-fetch only — local array is already updated optimistically in doRotation/undoLast
             // This handler mainly helps spectators / other devices
@@ -3294,6 +3011,7 @@ function subscribe() {
             else if (!rounds.some(r => r.id === p.new.id)) rounds.push(p.new);
             renderTureHistory();
         })
+        .on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_rounds'}, p=>{if((p.new.slot||1)!==SLOT)return;rounds=rounds.map(r=>r.id===p.new.id?p.new:r);render();})
         .on('postgres_changes',{event:'DELETE',schema:'public',table:'live_rounds'}, () => {
             sb.from('live_rounds').select('*').eq('slot', SLOT).order('num',{ascending:true}).then(({data})=>{ rounds=data||[]; renderTureHistory(); });
         })
@@ -3389,6 +3107,7 @@ function renderPenalty() {
 }
 
 function penShot(team, playerName, state) {
+    if (!v7Guard() || v7Draft) return;
     if (!penState) return;
     penState.shots.push({ team, playerName, state });
     if (navigator.vibrate) navigator.vibrate(state==='goal' ? 30 : [20,40,20]);
@@ -3396,12 +3115,14 @@ function penShot(team, playerName, state) {
     renderPenalty();
 }
 function undoPenShot() {
+    if (!v7Guard() || v7Draft) return;
     if (!penState || !penState.shots.length) return;
     penState.shots.pop();
     renderPenalty();
 }
 
 async function confirmPenalty() {
+    if (!v7Guard() || v7Draft) return;
     if (!penState) return;
     const oG = penState.shots.filter(s=>s.team==='orange'&&s.state==='goal').length;
     const gG = penState.shots.filter(s=>s.team==='green' &&s.state==='goal').length;
@@ -3516,7 +3237,7 @@ async function init() {
     if (liveState?.three_team_mode) {
         // Asigură color_map populat dacă lipsește (siguranță, evită identitate ambiguă)
         if (!liveState.color_map || Object.keys(liveState.color_map).length === 0) {
-            await patchState({ color_map: { orange: 'teamA', green: 'teamB', bench: 'teamC' } });
+            liveState.color_map = { orange: 'teamA', green: 'teamB', bench: 'teamC' };
         }
         const amThreeVal = document.getElementById('amThreeVal');
         if (amThreeVal) amThreeVal.textContent = '3 echipe';
@@ -3526,23 +3247,24 @@ async function init() {
     if (matchParam) {
         document.title = 'Live · Arena FC';
         if (!window.location.search.includes('match=')) {
-            window.history.replaceState({}, '', window.location.pathname + '?match=' + matchParam);
+            window.history.replaceState({}, '', window.location.pathname + '?match=' + encodeURIComponent(matchParam) + '&nm=' + SLOT);
         }
     } else if (liveState?.match_started_at) {
         const pseudo = btoa(liveState.match_started_at).replace(/[^a-zA-Z0-9]/g,'').slice(0,10);
-        window.history.replaceState({}, '', window.location.pathname + '?match=' + pseudo);
+        window.history.replaceState({}, '', window.location.pathname + '?match=' + pseudo + '&nm=' + SLOT);
     }
 
     subscribe();
+    v7Init();
 }
 // Update URL when match starts
 function updateMatchUrl(st) {
     if (st?.match_started_at && !window.location.search.includes('match=')) {
         const pseudo = btoa(st.match_started_at).replace(/[^a-zA-Z0-9]/g,'').slice(0,10);
-        window.history.replaceState({}, '', window.location.pathname + '?match=' + pseudo);
+        window.history.replaceState({}, '', window.location.pathname + '?match=' + pseudo + '&nm=' + SLOT);
     }
 }
-init();
+init().catch(e=>{console.error(e);showToast('Nu s-au putut încărca datele Live: '+e.message);});
 </script>
 
 <!-- ── Penalty Shootout Overlay ────────────────────────────────── -->
