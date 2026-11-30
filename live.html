@@ -490,7 +490,6 @@ body.has-bottom-bar{padding-bottom:80px;}
 /* V7.1: toate comenzile operatorului locuiesc exclusiv în meniul Setări. */
 #adminMenuBox #v7OperatorBar{display:block;padding:0;background:transparent;border:0;}
 #adminMenuBox #v7OperatorBar[hidden],#adminMenuBox #v7Advanced[hidden]{display:none!important;}
-#adminMenuBox #v7LeaseLabel{padding:4px 10px 8px;color:#456560;font-size:.78rem;}
 #adminMenuBox #v7OperatorBar .am-item{display:block;width:100%;text-align:left;background:none;border:0;color:#163532;font:inherit;font-weight:600;min-height:44px;padding:11px 10px;}
 #adminMenuBox #v7OperatorBar .am-item:active{background:#e8f1ee;}
 #adminMenuBox{max-height:calc(100dvh - 16px - env(safe-area-inset-bottom,0px));overscroll-behavior:contain;}
@@ -520,9 +519,7 @@ body.has-bottom-bar{padding-bottom:80px;}
     <div class="am-hd">⚙️ Setări Admin</div>
 
     <div id="v7OperatorBar" hidden>
-      <div class="am-group-lbl">Control operator</div>
-      <div id="v7LeaseLabel" role="status" aria-live="polite">Conectare…</div>
-      <button type="button" class="am-item" id="v7Claim" onclick="v7Claim(v7CanWrite())">Preia</button>
+      <div class="am-group-lbl">Ecran</div>
       <button type="button" class="am-item" id="v7Wake" onclick="v7WakeToggle()">Ține ecranul aprins</button>
     </div>
     <div class="am-group-lbl">Instrumente Live</div>
@@ -645,11 +642,11 @@ body.has-bottom-bar{padding-bottom:80px;}
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="live-v7.js?v=20261130g"></script>
+<script src="live-v7.js?v=20261130h"></script>
 <script>
 const SB_URL = 'https://lfnumwbjikiyngdxsgrk.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxmbnVtd2JqaWtpeW5nZHhzZ3JrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDQ1MzEsImV4cCI6MjA5MDA4MDUzMX0.BrrmEHnOwa66hDqN-GhYCyqHqOqTAV7dswjcOVxx-wc';
-const sb = window.supabase.createClient(SB_URL, SB_KEY,{global:{headers:{'x-arena-operator':v7Token}}});
+const sb = window.supabase.createClient(SB_URL, SB_KEY);
 
 // ── Admin auth via Supabase Auth (real login, matches index.html/app.js) ──
 const ADMIN_EMAILS = ['evoluttionofall@gmail.com', 'arbitru@bpf.ro'];
@@ -702,12 +699,11 @@ async function submitCode() {
     document.getElementById('adminBadge').style.display = 'inline-block';
     document.getElementById('loginKeyBtn').style.display = 'none';
     showToast(`👋 Admin autentificat!`);
-    await v7Claim(false,true);
     render();
+    v7ResumeAdmin();
 }
 
 async function logoutAdmin() {
-    await v7Claim(true,true);
     await sb.auth.signOut();
     isLiveAdmin = false;
     document.getElementById('adminBadge').style.display = 'none';
