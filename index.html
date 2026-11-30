@@ -1107,8 +1107,8 @@
         }
         @media(max-width:400px){.leaderboard{grid-template-columns:1fr;}}
     </style>
-<link rel="stylesheet" href="arena-mobile.css?v=20261130c">
-<link rel="stylesheet" href="player-editor.css?v=20261130c">
+<link rel="stylesheet" href="arena-mobile.css?v=20261130d">
+<link rel="stylesheet" href="player-editor.css?v=20261130d">
 </head>
 <body>
 
@@ -1289,7 +1289,7 @@
         <div><div class="ab-kicker">ECHILIBRARE ECHIPE</div><div id="arenaBalanceStatus">Așteaptă formarea echipelor</div><small id="arenaBalanceMeta">—</small></div>
         <strong id="arenaBalanceScore" data-level="good">—</strong>
     </div>
-    <div class="ab-actions"><select id="arenaBalanceMode" aria-label="Metodă de echilibrare"><option value="smart">Atribute echilibrate</option><option value="roles">Prioritate poziții</option><option value="surprise">Surpriză echilibrată</option></select><button type="button" class="ab-primary" onclick="doBalance(document.getElementById('arenaBalanceMode').value)">Generează</button></div>
+    <div class="ab-actions"><select id="arenaBalanceMode" aria-label="Metodă de echilibrare"><option value="smart">Smart · Minifotbal</option><option value="roles">Prioritate poziții</option><option value="surprise">Surpriză echilibrată</option></select><button type="button" class="ab-primary" onclick="doBalance(document.getElementById('arenaBalanceMode').value)">Generează</button></div>
     <details class="ab-disclosure" id="balanceReportWrap" ontoggle="if(this.open)renderLiveBalanceQuality()"><summary>Detalii echilibrare</summary>
       <div id="balanceReport"></div><a class="ab-settings-link" href="setari.html">Ponderi avansate în Setări → Algoritm</a>
     </details>
@@ -1958,10 +1958,10 @@
 </div>
 </div>
 
-<script src="smart-rating.js?v=20261130c"></script>
-<script src="team-balance.js?v=20261130c"></script>
-<script src="player-editor.js?v=20261130c"></script>
-<script src="app.js?v=20261130c"></script>
+<script src="smart-rating.js?v=20261130d"></script>
+<script src="team-balance.js?v=20261130d"></script>
+<script src="player-editor.js?v=20261130d"></script>
+<script src="app.js?v=20261130d"></script>
 
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic

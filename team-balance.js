@@ -1,18 +1,23 @@
-/* Arena Balance v2 — independent of DOM and database. Inputs are immutable snapshots. */
+/* Arena Balance v3 — independent of DOM and database. Inputs are immutable snapshots. */
 const ArenaBalance = (()=>{
  const spread=a=>a.length?Math.max(...a)-Math.min(...a):0;
  const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
  const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
  const key=(a,b)=>JSON.stringify([String(a),String(b)].sort());
  function evaluate(teams,pairs={},options={}){
-  const weights={rating:2.4,positions:5,attributes:1.0,keepers:1,...options.weights};
+  const weights={rating:1.6,positions:5,attributes:1.0,keepers:1,pace:2.5,mobility:1.5,playstyles:5,...options.weights};
   const stats=teams.map(t=>{
    const roles={GK:0,DEF:0,MID:0,FWD:0};t.forEach(p=>{if(p.group in roles)roles[p.group]++;});
    const field=t.filter(p=>p.group!=='GK');
    const attrs=['PAC','SHO','PAS','DRI','DEF','PHY'].map(k=>field.length?avg(field.map(p=>p.attrs[k]??40)):null);
    const keepers=t.filter(p=>p.group==='GK');
    const gkAttrs=['DIV','HAN','KIC','REF','POS','SPD'].map(k=>keepers.length?avg(keepers.map(p=>p.attrs[k]??40)):null);
-   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs};
+   const a=(p,k)=>p.attrs?.[k]??40;
+   const pace=field.length?avg(field.map(p=>a(p,'PAC'))):null;
+   const mobility=field.length?avg(field.map(p=>.40*a(p,'PAC')+.25*a(p,'PHY')+.20*a(p,'DEF')+.15*a(p,'PAS'))):null;
+   const fast=field.filter(p=>a(p,'PAC')>=80).length;
+   const styles={};t.forEach(p=>new Set(p.playstyles||[]).forEach(k=>{styles[k]=(styles[k]||0)+1;}));
+   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs,pace,mobility,fast,styles,boxToBox:styles.box_to_box||0};
   });
   const empty=stats.filter(t=>!t.n).length;
   const sizeGap=spread(stats.map(t=>t.n)), ratingGap=spread(stats.filter(t=>t.n).map(t=>t.ovr));
@@ -22,9 +27,15 @@ const ArenaBalance = (()=>{
   const attrGaps=Array.from({length:6},(_,i)=>spread(stats.map(t=>t.attrs[i]).filter(x=>x!==null)));
   const attrGap=avg(attrGaps), maxAttrGap=Math.max(...attrGaps);
   const keeperGap=avg(Array.from({length:6},(_,i)=>spread(stats.map(t=>t.gkAttrs[i]).filter(x=>x!==null))));
-  const penalties={rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
+  const paceGap=spread(stats.map(t=>t.pace).filter(x=>x!==null));
+  const mobilityGap=spread(stats.map(t=>t.mobility).filter(x=>x!==null));
+  const fastGap=Math.max(0,spread(stats.map(t=>t.fast))-1);
+  const boxGap=Math.max(0,spread(stats.map(t=>t.boxToBox))-1);
+  const styleKeys=[...new Set(stats.flatMap(t=>Object.keys(t.styles)))];
+  const styleGap=styleKeys.filter(k=>k!=='box_to_box').reduce((s,k)=>s+Math.max(0,spread(stats.map(t=>t.styles[k]||0))-1),0)+boxGap*1.6;
+  const penalties={pace:(paceGap+fastGap*4)*weights.pace,mobility:mobilityGap*weights.mobility,playstyles:styleGap*weights.playstyles,rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
   const cost=Object.values(penalties).reduce((s,n)=>s+n,0);
-  return {stats,score:clamp(Math.round(100-cost),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,keeperGap,empty,penalties};
+  return {stats,score:clamp(Math.round(100-cost),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,keeperGap,paceGap,mobilityGap,fastGap,boxGap,styleGap,empty,penalties};
  }
  function shuffle(a,rng){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
  function generate(players,count,pairs={},options={},rng=Math.random){

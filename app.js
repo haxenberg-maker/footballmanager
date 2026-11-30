@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261130c';
+const APP_VERSION = '20261130d';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -651,6 +651,7 @@ function rowToPlayer(p) {
     return {
         id: p.id, name: p.name, nameAliases: Array.isArray(p.name_aliases) ? p.name_aliases : [], status: p.status||'bench', role: p.role||null,
         preferredDays: normalizePreferredDays(p.preferred_days),
+        playstyles: normalizePlaystyles(p.playstyles),
         positionPrimary: p.position_primary || null,
         positionSecondary: p.position_secondary || null,
         wins: p.wins||0, games: p.games||0,
@@ -1587,6 +1588,7 @@ function render(){
                             ${goalsLine}${gcLine}
                         </div>
                         ${attrsRowHtml}
+                        ${getPlayerPlaystyles(p).length?`<div class="arena-style-chips">${getPlayerPlaystyles(p).map(k=>`<span>${ARENA_PLAYSTYLES[k].icon} ${ARENA_PLAYSTYLES[k].label}</span>`).join('')}</div>`:''}
                         ${renderMilestoneBadges(p)}
                     </div>
                 </div>`;
@@ -4042,7 +4044,7 @@ function buildModalStats(p){
     arenaPlayerEditor=ArenaPlayerEditor.mount(root,p,{admin:isAdmin(),onPreview:rating=>{const el=document.getElementById('modalRatingBig');if(el)el.textContent=rating;},onError:e=>showToast('⚠️ '+e.message),onSave:async draft=>{
         if(!isAdmin())throw Error('Doar administratorul poate edita jucătorii.');
         const oldName=p.name; const data=await ArenaPlayerEditor.persist(sb,p,draft);if(!data)return;
-        Object.assign(p,{name:data.name,nameAliases:data.name_aliases||p.nameAliases,manualAttrs:data.manual_attrs,positionPrimary:data.position_primary,positionSecondary:data.position_secondary,role:data.role,preferredDays:normalizePreferredDays(data.preferred_days)});
+        Object.assign(p,{name:data.name,nameAliases:data.name_aliases||p.nameAliases,manualAttrs:data.manual_attrs,positionPrimary:data.position_primary,positionSecondary:data.position_secondary,role:data.role,preferredDays:normalizePreferredDays(data.preferred_days),playstyles:normalizePlaystyles(data.playstyles)});
         if(data.name!==oldName){
             if(pushPlayerName===oldName || String(localStorage.getItem('pushPlayerId'))===String(p.id)){pushPlayerName=data.name;localStorage.setItem('pushPlayerName',data.name);localStorage.setItem('pushPlayerId',String(p.id));}
             arenaPlayerEditor=null;document.getElementById('modalOverlay').style.display='none';await loadAll();
@@ -5749,18 +5751,18 @@ function arenaBalancePlayers(){
     const absent=new Set((nm.absentIds||[]).map(String));
     return db.players.filter(p=>!absent.has(String(p.id))&&(confirmed.size||nm.date?confirmed.has(String(p.id)):arenaBalanceSlots().includes(p.status)||p.status==='bench'));
 }
-function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,teamFormat,arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role]),arenaBalanceOptions()]);}
+function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,teamFormat,arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role,p.playstyles]),arenaBalanceOptions()]);}
 function arenaBalanceSnapshot(){
-    const players=db.players.map(p=>{const card=eaGetPlayerCard(p);return {id:p.id,name:p.name,group:getPlayerPrimaryGroup(p),rating:card.currentOVR,attrs:card.attrs,status:p.status};});
+    const players=db.players.map(p=>{const card=eaGetPlayerCard(p);return {id:p.id,name:p.name,group:getPlayerPrimaryGroup(p),rating:card.currentOVR,attrs:card.attrs,playstyles:getPlayerPlaystyles(p),status:p.status};});
     return {players,pairs:{}};
 }
 function arenaBalanceCurrent(snap=arenaBalanceSnapshot()){return arenaBalanceSlots().map(k=>snap.players.filter(p=>p.status===k));}
 function arenaBalanceLabel(q){return q.empty?'Echipe incomplete':q.score>=85?'Foarte echilibrate':q.score>=70?'Echilibrate':q.score>=50?'Pot fi îmbunătățite':'Dezechilibrate';}
-function arenaBalanceText(q){return `Δ OVR ${q.ratingGap.toFixed(1)} · ${q.stats.map(t=>t.n).join(' / ')} juc. · ${q.stats.map(t=>t.roles.GK).join(' / ')} GK`;}
+function arenaBalanceText(q){return `Δ OVR ${q.ratingGap.toFixed(1)} · Δ PAC ${q.paceGap.toFixed(1)} · ${q.stats.map(t=>t.n).join(' / ')} juc.`;}
 function arenaBalanceDetails(el,teams,q,showNames=false){
     el.replaceChildren();const info=document.createElement('div');info.className='ab-detail-summary';info.textContent=`${arenaBalanceLabel(q)} · ${q.score}/100`;el.append(info);
-    const table=document.createElement('div');table.className='ab-team-grid';teams.forEach((t,i)=>{const a=q.stats[i],k=arenaBalanceSlots()[i],box=document.createElement('div');box.className='ab-team';const head=document.createElement('strong');head.textContent=teamNames[k]||k;const sub=document.createElement('span');sub.textContent=`${a.n} juc. · OVR ${a.n?a.ovr.toFixed(1):'—'}`;const roles=document.createElement('small');roles.textContent=`GK ${a.roles.GK} · DEF ${a.roles.DEF} · MID ${a.roles.MID} · FWD ${a.roles.FWD}`;box.append(head,sub,roles);if(showNames){const list=document.createElement('ul');t.forEach(p=>{const li=document.createElement('li');li.textContent=`${p.name} · ${p.rating}${p.group==='GK'?' · GK':''}`;list.append(li);});box.append(list);}table.append(box);});el.append(table);
-    const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Decalaj atribute portari: ${q.keeperGap.toFixed(1)}`];if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
+    const table=document.createElement('div');table.className='ab-team-grid';teams.forEach((t,i)=>{const a=q.stats[i],k=arenaBalanceSlots()[i],box=document.createElement('div');box.className='ab-team';const head=document.createElement('strong');head.textContent=teamNames[k]||k;const sub=document.createElement('span');sub.textContent=`${a.n} juc. · OVR ${a.n?a.ovr.toFixed(1):'—'}`;const roles=document.createElement('small');roles.textContent=`GK ${a.roles.GK} · DEF ${a.roles.DEF} · MID ${a.roles.MID} · FWD ${a.roles.FWD}`;const pace=document.createElement('small');pace.textContent=`PAC ${a.pace===null?'—':a.pace.toFixed(1)} · Rapizi ${a.fast} · B2B ${a.boxToBox}`;box.append(head,sub,roles,pace);if(showNames){const list=document.createElement('ul');t.forEach(p=>{const li=document.createElement('li');li.textContent=`${p.name} · ${p.rating}${p.group==='GK'?' · GK':' · PAC '+(p.attrs.PAC??40)}${p.playstyles.includes('box_to_box')?' · B2B':''}`;list.append(li);});box.append(list);}table.append(box);});el.append(table);
+    const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Decalaj atribute portari: ${q.keeperGap.toFixed(1)}`,`Decalaj PAC: ${q.paceGap.toFixed(1)} · jucători cu PAC ≥ 80: ${q.stats.map(t=>t.fast).join(" / ")}`,`Decalaj mobilitate estimată: ${q.mobilityGap.toFixed(1)} · Box-to-box: ${q.stats.map(t=>t.boxToBox).join(" / ")}`,`Dezechilibru PlayStyles (indice): ${q.styleGap.toFixed(1)}`];if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
 }
 function askFormatThenBalance(mode){return doBalance(mode);}
 function doBalance(mode='smart'){

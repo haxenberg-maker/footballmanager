@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="smart-rating.js?v=20261130c"></script>
+<script src="smart-rating.js?v=20261130d"></script>
 <style>
 :root {
   /* surfaces */
@@ -3987,6 +3987,7 @@ function renderPlayerProfile(name){
                 <div class="pp-num">#${p.id}</div>
                 <div class="pp-name">${p.name.toUpperCase()}</div>
                 <span class="pp-pos">${group}</span>
+                ${getPlayerPlaystyles(p).length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:7px;">${getPlayerPlaystyles(p).map(k=>`<span style="font-size:.68rem;color:#a7e8d0;background:#15332e;border:1px solid #27574b;border-radius:6px;padding:3px 6px;">${ARENA_PLAYSTYLES[k].icon} ${ARENA_PLAYSTYLES[k].label}</span>`).join('')}</div>`:''}
             </div>
             <div class="pp-rating-block">
                 <div class="pp-rating-lbl">Rating</div>
@@ -4933,6 +4934,7 @@ function rowToPlayer(p) {
         adminTags: p.admin_tags ? p.admin_tags.split(',').filter(Boolean) : [],
         adminRating: p.admin_rating != null ? parseFloat(p.admin_rating) : null,
         manualAttrs: p.manual_attrs || null,
+        playstyles:normalizePlaystyles(p.playstyles),
         totalGoals: p.total_goals||0,
         totalGoalsConceded: p.total_goals_conceded||0,
         totalPenaltyGoals: p.total_penalty_goals||0,

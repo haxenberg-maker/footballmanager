@@ -670,10 +670,26 @@ function getSmartRating(p, context = {}){
  * panou, și ce se salvează în DB — nu mai există liste separate.
  * ═══════════════════════════════════════════════════════════════════
  */
+// Tactical descriptors only. No effect on player OVR or individual attributes.
+const ARENA_PLAYSTYLES = {
+ box_to_box:{label:'Box-to-box',icon:'↕',desc:'Susține atacul și apărarea; efort repetat pe toată lungimea terenului.',group:'field'},
+ quick_step:{label:'Exploziv',icon:'⚡',desc:'Accelerații, demarcări și reveniri rapide.',group:'field'},
+ pressing:{label:'Pressing',icon:'⏱',desc:'Pune presiune și recuperează rapid mingea.',group:'field'},
+ playmaker:{label:'Playmaker',icon:'🎯',desc:'Construiește jocul și creează ocazii prin pase.',group:'field'},
+ finisher:{label:'Finalizator',icon:'🥅',desc:'Caută spații și finalizează ocaziile.',group:'field'},
+ anchor:{label:'Ancoră defensivă',icon:'🛡',desc:'Acoperă spațiile și protejează ultima linie.',group:'field'},
+ ball_carrier:{label:'Conducător de minge',icon:'↗',desc:'Depășește adversari și avansează cu mingea.',group:'field'},
+ target:{label:'Pivot',icon:'◆',desc:'Protejează mingea și oferă sprijin cu spatele la poartă.',group:'field'},
+ sweeper:{label:'Portar mobil',icon:'↗',desc:'Iese la minge și susține construcția.',group:'GK'},
+ shot_stopper:{label:'Shot stopper',icon:'🧤',desc:'Reflexe și intervenții pe linia porții.',group:'GK'},
+ distributor:{label:'Distribuitor',icon:'🎯',desc:'Lansează rapid atacuri prin pase și degajări.',group:'GK'}
+};
+function normalizePlaystyles(values){return [...new Set((Array.isArray(values)?values:[]).filter(v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ARENA_PLAYSTYLES,v)))].sort();}
+function getPlayerPlaystyles(p){const group=getPlayerPrimaryGroup(p)==='GK'?'GK':'field';return normalizePlaystyles(p.playstyles).filter(k=>ARENA_PLAYSTYLES[k].group===group);}
 // Separate weights: affect team generation only, never individual OVR.
-const ARENA_BALANCE_DEFAULTS = {rating:2.4,positions:5,attributes:1,keepers:1};
+const ARENA_BALANCE_DEFAULTS = {rating:1.6,positions:5,attributes:1,keepers:1,pace:2.5,mobility:1.5,playstyles:5};
 const arenaBalanceWeights = {...ARENA_BALANCE_DEFAULTS};
-const ARENA_BALANCE_FIELDS = Object.entries({rating:['Diferență de OVR',5],positions:['Distribuție poziții',15],attributes:['Diferențe atribute câmp',5],keepers:['Diferențe atribute portari',5]}).map(([k,[label,max]])=>({key:'balance_v2_'+k,group:'Echilibrare echipe',label,unit:'×',min:0,max,step:.1,default:ARENA_BALANCE_DEFAULTS[k],get:()=>arenaBalanceWeights[k],set:v=>{arenaBalanceWeights[k]=Math.max(0,Math.min(max,Number.isFinite(v)?v:ARENA_BALANCE_DEFAULTS[k]));}}));
+const ARENA_BALANCE_FIELDS = Object.entries({rating:['Diferență de OVR',5],positions:['Distribuție poziții',15],attributes:['Diferențe atribute câmp',5],keepers:['Diferențe atribute portari',5],pace:['Viteză PAC și jucători rapizi',6],mobility:['Mobilitate / efort box-to-box (estimare)',6],playstyles:['Distribuție PlayStyles',15]}).map(([k,[label,max]])=>({key:'balance_v2_'+k,group:'Echilibrare echipe',label,unit:'×',min:0,max,step:.1,default:ARENA_BALANCE_DEFAULTS[k],get:()=>arenaBalanceWeights[k],set:v=>{arenaBalanceWeights[k]=Math.max(0,Math.min(max,Number.isFinite(v)?v:ARENA_BALANCE_DEFAULTS[k]));}}));
 const ALGO_FIELDS = ARENA_BALANCE_FIELDS; // Only active controls; historical statistics keep legacy config read-only.
 const LEGACY_ALGO_FIELDS = [
     // ── Base OVR — Bonus din Tag-uri ──

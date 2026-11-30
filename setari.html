@@ -7,7 +7,7 @@
 <title>Setări · Arena Friends FC</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="smart-rating.js?v=20261130c"></script>
+<script src="smart-rating.js?v=20261130d"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-height:100vh;}
@@ -279,8 +279,8 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
     .quick-nav{display:none;}
 }
 </style>
-<link rel="stylesheet" href="player-editor.css?v=20261130c">
-<script src="player-editor.js?v=20261130c"></script>
+<link rel="stylesheet" href="player-editor.css?v=20261130d">
+<script src="player-editor.js?v=20261130d"></script>
 </head>
 <body>
 <div class="layout">
@@ -953,7 +953,7 @@ async function loadAll(){
     const{data:pr}=await sb.from('players').select('*,ratings(*)').order('name');
     db.players=(pr||[]).map(p=>({secretCode:p.secret_code||null,role:p.role||null,
         positionPrimary:p.position_primary||null, positionSecondary:p.position_secondary||null,
-        id:p.id,name:p.name,nameAliases:p.name_aliases||[],preferredDays:ArenaPlayerEditor.normDays(p.preferred_days),status:p.status||'bench',
+        id:p.id,name:p.name,nameAliases:p.name_aliases||[],preferredDays:ArenaPlayerEditor.normDays(p.preferred_days),playstyles:normalizePlaystyles(p.playstyles),status:p.status||'bench',
         wins:p.wins||0,games:p.games||0,
         matchHistory:p.match_history||[],
         adminRating:p.admin_rating!=null?parseFloat(p.admin_rating):null,
@@ -1100,7 +1100,7 @@ async function openSettingsPlayer(id){
  settingsPlayerEditor=ArenaPlayerEditor.mount(document.getElementById('settingsPlayerBody'),p,{admin,onError:e=>showToast('⚠️ '+e.message),onSave:async draft=>{
  if(!await settingsCanEdit())throw Error('Sesiunea administratorului a expirat.');
  const data=await ArenaPlayerEditor.persist(sb,p,draft);if(!data)return;
- Object.assign(p,{name:data.name,nameAliases:data.name_aliases||p.nameAliases,manualAttrs:data.manual_attrs,positionPrimary:data.position_primary,positionSecondary:data.position_secondary,role:data.role,preferredDays:ArenaPlayerEditor.normDays(data.preferred_days)});
+ Object.assign(p,{name:data.name,nameAliases:data.name_aliases||p.nameAliases,manualAttrs:data.manual_attrs,positionPrimary:data.position_primary,positionSecondary:data.position_secondary,role:data.role,preferredDays:ArenaPlayerEditor.normDays(data.preferred_days),playstyles:normalizePlaystyles(data.playstyles)});
  settingsPlayerEditor=null;dialog.close();buildPlayerEditList();showToast('✓ Profil salvat · '+data.name);await loadAll();
  }});dialog.showModal();}catch(e){showToast('⚠️ '+e.message);}
 }
@@ -1199,7 +1199,7 @@ function buildAlgorithmPanel(){
     `).join('') + `
         <div style="grid-column:1/-1;font-size:.65rem;color:#555;margin-top:10px;line-height:1.5;padding-top:10px;border-top:1px dashed #2a2d3a;">
             Atributele de bază (PAC/SHO/PAS/DRI/DEF/PHY) se setează manual per jucător, cu +/− direct din
-            editorul de profil. Ponderile schimbă exclusiv distribuția echipelor, nu OVR-ul individual.
+            editorul de profil. PAC are un criteriu separat; mobilitatea este estimată din PAC, PHY, DEF și PAS, iar PlayStyles descriu roluri tactice. Ponderile schimbă exclusiv distribuția echipelor, nu OVR-ul individual.
         </div>`;
     document.getElementById('weightsList').innerHTML=html;
 }
