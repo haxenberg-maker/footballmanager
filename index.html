@@ -1107,8 +1107,8 @@
         }
         @media(max-width:400px){.leaderboard{grid-template-columns:1fr;}}
     </style>
-<link rel="stylesheet" href="arena-mobile.css?v=20261130d">
-<link rel="stylesheet" href="player-editor.css?v=20261130d">
+<link rel="stylesheet" href="arena-mobile.css?v=20261130e">
+<link rel="stylesheet" href="player-editor.css?v=20261130e">
 </head>
 <body>
 
@@ -1290,16 +1290,20 @@
         <strong id="arenaBalanceScore" data-level="good">—</strong>
     </div>
     <div class="ab-actions"><select id="arenaBalanceMode" aria-label="Metodă de echilibrare"><option value="smart">Smart · Minifotbal</option><option value="roles">Prioritate poziții</option><option value="surprise">Surpriză echilibrată</option></select><button type="button" class="ab-primary" onclick="doBalance(document.getElementById('arenaBalanceMode').value)">Generează</button></div>
+    <div class="ab-v5-tools"><button type="button" onclick="arenaOpenConstraints()">⚙ Lot și blocări</button><button type="button" onclick="arenaSuggestSwap()">↔ Schimb optim</button><button type="button" onclick="arenaCaptainStart()">Căpitani</button></div>
     <details class="ab-disclosure" id="balanceReportWrap" ontoggle="if(this.open)renderLiveBalanceQuality()"><summary>Detalii echilibrare</summary>
-      <div id="balanceReport"></div><a class="ab-settings-link" href="setari.html">Ponderi avansate în Setări → Algoritm</a>
+      <div id="balanceReport"></div><button type="button" onclick="arenaBalanceAudit()">Rezultate și feedback</button><a class="ab-settings-link" href="setari.html">Ponderi avansate în Setări → Algoritm</a>
     </details>
 </div>
 <dialog id="arenaBalanceDialog" class="ab-dialog" oncancel="arenaBalanceDraft=null">
     <div class="ab-dialog-head"><div><div class="ab-kicker">PROPUNERE · NU ESTE SALVATĂ</div><h2>Echipe generate</h2></div><button type="button" class="ab-close" onclick="arenaBalanceClose()" aria-label="Închide">×</button></div>
     <div id="arenaBalanceComparison" class="ab-comparison"></div>
-    <div id="arenaBalancePreview" class="ab-preview"></div>
+    <div id="arenaVariantTabs" class="ab-v5-tools"></div><div id="arenaBalancePreview" class="ab-preview"></div>
     <div class="ab-dialog-actions"><button type="button" onclick="doBalance(document.getElementById('arenaBalanceMode').value)">Altă variantă</button><button type="button" class="ab-primary" id="arenaBalanceApply" onclick="arenaBalanceApply()">Aplică echipele</button></div>
 </dialog>
+<dialog id="arenaConstraintsDialog" class="ab-dialog"><div class="ab-dialog-head"><h2>Lot și blocări</h2><button type="button" class="ab-close" onclick="this.closest('dialog').close()">×</button></div><p>Fixează echipa și ajustează temporar capacitatea fizică. Setări locale, doar pentru acest meci.</p><div id="arenaConstraintsBody"></div><button type="button" onclick="arenaClearConstraints()">Resetează</button><button type="button" class="ab-primary" onclick="this.closest('dialog').close();renderLiveBalanceQuality()">Gata</button></dialog>
+<dialog id="arenaCaptainDialog" class="ab-dialog"><div class="ab-dialog-head"><h2>Mod căpitani</h2><button type="button" class="ab-close" onclick="this.closest('dialog').close()">×</button></div><div id="arenaCaptainBody"></div></dialog>
+<dialog id="arenaAuditDialog" class="ab-dialog"><div class="ab-dialog-head"><h2>Rezultate și feedback</h2><button type="button" class="ab-close" onclick="this.closest('dialog').close()">×</button></div><div id="arenaAuditBody"></div></dialog>
 
 <!-- Match banner — date + win probability above both teams -->
 
@@ -1958,10 +1962,10 @@
 </div>
 </div>
 
-<script src="smart-rating.js?v=20261130d"></script>
-<script src="team-balance.js?v=20261130d"></script>
-<script src="player-editor.js?v=20261130d"></script>
-<script src="app.js?v=20261130d"></script>
+<script src="smart-rating.js?v=20261130e"></script>
+<script src="team-balance.js?v=20261130e"></script>
+<script src="player-editor.js?v=20261130e"></script>
+<script src="app.js?v=20261130e"></script>
 
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic

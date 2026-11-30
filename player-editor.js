@@ -1,6 +1,6 @@
 /* Arena player editor — one draft and one database update per save. */
 const ArenaPlayerEditor=(()=>{
- const labels={PAC:'Viteză',SHO:'Șut',PAS:'Pase',DRI:'Dribling',DEF:'Apărare',PHY:'Fizic',DIV:'Plonjon',HAN:'Prindere',KIC:'Degajare',REF:'Reflexe',POS:'Poziționare',SPD:'Viteză portar'};
+ const labels={STA:'Rezistență',WRK:'Implicare',IQ:'Inteligență tactică',TMW:'Joc colectiv',PAC:'Viteză',SHO:'Șut',PAS:'Pase',DRI:'Dribling',DEF:'Apărare',PHY:'Fizic',DIV:'Plonjon',HAN:'Prindere',KIC:'Degajare',REF:'Reflexe',POS:'Poziționare',SPD:'Viteză portar'};
  const days=['Lu','Ma','Mi','Jo','Vi','Sâ','Du'], full=['Luni','Marți','Miercuri','Joi','Vineri','Sâmbătă','Duminică'];
  const normDays=a=>[...new Set((Array.isArray(a)?a:[]).map(Number).filter(x=>Number.isInteger(x)&&x>=1&&x<=7))].sort((a,b)=>a-b);
  const clamp=n=>Math.max(1,Math.min(99,Math.round(Number(n))));
@@ -49,7 +49,7 @@ const ArenaPlayerEditor=(()=>{
   });
   if(admin){footer.append(status,save);root.append(footer);}
   const initial=getSmartRating(p);let controls=[];
-  function renderAttrs(){attrs.replaceChildren();controls=[];const gk=getPlayerPrimaryGroup({...p,...draft})==='GK';attrTitle.textContent=gk?'Atribute portar':'Atribute jucător de câmp';const values=eaGetManualAttrs({...p,...draft},gk);
+  function renderAttrs(){attrs.replaceChildren();controls=[];const gk=getPlayerPrimaryGroup({...p,...draft})==='GK';attrTitle.textContent=gk?'Atribute portar':'Atribute jucător de câmp';const values={...eaGetManualAttrs({...p,...draft},gk),...(!gk?arenaExtraAttrs({...p,...draft}):{})};
    for(const [k,v] of Object.entries(values)){
     const row=el('div','ape-attr'),head=el('div','ape-attr-head'),title=el('span','ape-attr-name',labels[k]),code=el('small','ape-attr-code',k);head.append(title,code);const slider=el('input','ape-range');slider.type='range';slider.min=1;slider.max=99;slider.step=1;slider.value=v;slider.setAttribute('aria-label',labels[k]);
     const ctrl=el('div','ape-attr-control'),num=el('input','ape-number');num.type='number';num.inputMode='numeric';num.min=1;num.max=99;num.value=v;num.setAttribute('aria-label','Valoare '+labels[k]);

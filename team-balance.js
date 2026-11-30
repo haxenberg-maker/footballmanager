@@ -5,19 +5,23 @@ const ArenaBalance = (()=>{
  const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
  const key=(a,b)=>JSON.stringify([String(a),String(b)].sort());
  function evaluate(teams,pairs={},options={}){
-  const weights={rating:1.6,positions:5,attributes:1.0,keepers:1,pace:2.5,mobility:1.5,playstyles:5,...options.weights};
+  const weights={rating:1.6,positions:5,attributes:1.0,keepers:1,pace:2.5,mobility:1.5,playstyles:5,collective:1.8,depth:3,diversity:.8,...options.weights};
   const stats=teams.map(t=>{
    const roles={GK:0,DEF:0,MID:0,FWD:0};t.forEach(p=>{if(p.group in roles)roles[p.group]++;});
    const field=t.filter(p=>p.group!=='GK');
    const attrs=['PAC','SHO','PAS','DRI','DEF','PHY'].map(k=>field.length?avg(field.map(p=>p.attrs[k]??40)):null);
    const keepers=t.filter(p=>p.group==='GK');
    const gkAttrs=['DIV','HAN','KIC','REF','POS','SPD'].map(k=>keepers.length?avg(keepers.map(p=>p.attrs[k]??40)):null);
-   const a=(p,k)=>p.attrs?.[k]??40;
+   const a=(p,k)=>p.attrs?.[k]??(['STA','WRK','IQ','TMW'].includes(k)?50:40);
    const pace=field.length?avg(field.map(p=>a(p,'PAC'))):null;
-   const mobility=field.length?avg(field.map(p=>.40*a(p,'PAC')+.25*a(p,'PHY')+.20*a(p,'DEF')+.15*a(p,'PAS'))):null;
+   const mobility=field.length?avg(field.map(p=>.25*a(p,'PAC')+.25*a(p,'STA')+.25*a(p,'WRK')+.15*a(p,'DEF')+.10*a(p,'PAS'))):null;
    const fast=field.filter(p=>a(p,'PAC')>=80).length;
    const styles={};t.forEach(p=>new Set(p.playstyles||[]).forEach(k=>{styles[k]=(styles[k]||0)+1;}));
-   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs,pace,mobility,fast,styles,boxToBox:styles.box_to_box||0};
+   const caps=field.length?[avg(field.map(p=>a(p,'STA'))),avg(field.map(p=>a(p,'WRK'))),avg(field.map(p=>a(p,'IQ'))),avg(field.map(p=>a(p,'TMW'))),avg(field.map(p=>.5*a(p,'SHO')+.3*a(p,'DRI')+.2*a(p,'PAC'))),avg(field.map(p=>.5*a(p,'DEF')+.3*a(p,'IQ')+.2*a(p,'PHY'))),avg(field.map(p=>.5*a(p,'PAS')+.3*a(p,'IQ')+.2*a(p,'TMW')))]:Array(7).fill(null);
+   const tiers=[0,0,0,0];field.forEach(p=>{if(Number.isInteger(p.tier))tiers[p.tier]++;});
+   const ratings=field.map(p=>p.rating).sort((a,b)=>b-a); const reliance=ratings.length?ratings[0]-avg(ratings):0;
+   let repeat=0,pairN=0;for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++){repeat+=pairs[key(t[i].id,t[j].id)]||0;pairN++;}
+   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs,pace,mobility,fast,styles,boxToBox:styles.box_to_box||0,caps,tiers,reliance,repeat:pairN?repeat/pairN:0};
   });
   const empty=stats.filter(t=>!t.n).length;
   const sizeGap=spread(stats.map(t=>t.n)), ratingGap=spread(stats.filter(t=>t.n).map(t=>t.ovr));
@@ -33,25 +37,36 @@ const ArenaBalance = (()=>{
   const boxGap=Math.max(0,spread(stats.map(t=>t.boxToBox))-1);
   const styleKeys=[...new Set(stats.flatMap(t=>Object.keys(t.styles)))];
   const styleGap=styleKeys.filter(k=>k!=='box_to_box').reduce((s,k)=>s+Math.max(0,spread(stats.map(t=>t.styles[k]||0))-1),0)+boxGap*1.6;
-  const penalties={pace:(paceGap+fastGap*4)*weights.pace,mobility:mobilityGap*weights.mobility,playstyles:styleGap*weights.playstyles,rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
+  const collectiveGap=avg(Array.from({length:7},(_,i)=>spread(stats.map(t=>t.caps[i]).filter(x=>x!==null))));
+  const tierGap=[0,1,2,3].reduce((s,k)=>s+Math.max(0,spread(stats.map(t=>t.tiers[k]))-1),0);
+  const coverageGap=['box_to_box','anchor','playmaker','finisher'].reduce((s,k)=>{const counts=stats.map(t=>t.styles[k]||0);return s+(counts.reduce((x,y)=>x+y,0)>=teams.length?counts.filter(n=>!n).length:0);},0);
+  const relianceGap=spread(stats.map(t=>t.reliance));const diversity=avg(stats.map(t=>t.repeat));
+  const penalties={collective:collectiveGap*weights.collective,depth:(tierGap*4+coverageGap*3+relianceGap*.25)*weights.depth,diversity:diversity*weights.diversity,pace:(paceGap+fastGap*4)*weights.pace,mobility:mobilityGap*weights.mobility,playstyles:styleGap*weights.playstyles,rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
   const cost=Object.values(penalties).reduce((s,n)=>s+n,0);
-  return {stats,score:clamp(Math.round(100-cost),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,keeperGap,paceGap,mobilityGap,fastGap,boxGap,styleGap,empty,penalties};
+  return {stats,score:clamp(Math.round(100*Math.exp(-(cost-penalties.diversity)/100)),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,keeperGap,paceGap,mobilityGap,fastGap,boxGap,styleGap,empty,penalties,collectiveGap,tierGap,coverageGap,relianceGap,diversity};
  }
  function shuffle(a,rng){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
  function generate(players,count,pairs={},options={},rng=Math.random){
   if(![2,3,4].includes(count)||players.length<count)throw Error('Nu sunt suficienți jucători pentru formatul selectat.');
   if(new Set(players.map(p=>String(p.id))).size!==players.length)throw Error('ID-uri duplicate în lot.');
   const mode=options.mode||'smart', opts={...options,weights:{...options.weights}};
+  if(mode==='physical'){opts.weights.pace=(opts.weights.pace??2.5)*1.7;opts.weights.mobility=(opts.weights.mobility??1.5)*2;opts.weights.collective=(opts.weights.collective??1.8)*1.5;}
+  if(mode==='tactical'){opts.weights.playstyles=(opts.weights.playstyles??5)*1.6;opts.weights.depth=(opts.weights.depth??3)*1.5;opts.weights.positions=(opts.weights.positions??5)*1.5;}
+  const locks=options.locks||{};const locked=p=>Object.hasOwn(locks,String(p.id));
+  for(const p of players)if(locked(p)&&(!Number.isInteger(locks[p.id])||locks[p.id]<0||locks[p.id]>=count))throw Error('Echipă blocată invalidă.');
   if(mode==='roles')opts.weights.positions=(opts.weights.positions??5)*2;
   let best=null, bestQ=null;
   const starts=players.length>28?5:12, iterations=players.length>28?10:18;
   // Every team has a fixed capacity. Keepers are assigned first, one per team before a second.
   for(let trial=0;trial<starts;trial++){
-   const caps=Array.from({length:count},(_,i)=>Math.floor(players.length/count)+(i<players.length%count?1:0));
-   const teams=Array.from({length:count},()=>[]);
+   const teams=Array.from({length:count},()=>[]);players.filter(locked).forEach(p=>teams[locks[p.id]].push(p));
+   const floor=Math.floor(players.length/count), extra=players.length%count;
+   const priority=teams.map((t,i)=>i).sort((a,b)=>teams[b].length-teams[a].length||((a+trial)%count)-((b+trial)%count));
+   const caps=teams.map(()=>floor);priority.slice(0,extra).forEach(i=>caps[i]++);
+   if(teams.some((t,i)=>t.length>caps[i]))throw Error('Prea mulți jucători blocați într-o echipă.');
    const ordered=mode==='surprise'||trial>0?shuffle(players,rng):[...players].sort((a,b)=>b.rating-a.rating);
-   const keepers=ordered.filter(p=>p.group==='GK'),field=ordered.filter(p=>p.group!=='GK');
-   keepers.forEach(p=>{const indexes=teams.map((t,i)=>i).filter(i=>teams[i].length<caps[i]);indexes.sort((a,b)=>teams[a].length-teams[b].length||avg(teams[a].map(x=>x.rating))-avg(teams[b].map(x=>x.rating)));teams[indexes[0]].push(p);});
+   const keepers=ordered.filter(p=>p.group==='GK'&&!locked(p)),field=ordered.filter(p=>p.group!=='GK'&&!locked(p));
+   keepers.forEach(p=>{const indexes=teams.map((t,i)=>i).filter(i=>teams[i].length<caps[i]);indexes.sort((a,b)=>teams[a].filter(x=>x.group==='GK').length-teams[b].filter(x=>x.group==='GK').length||teams[a].length-teams[b].length);teams[indexes[0]].push(p);});
    field.forEach(p=>{const indexes=teams.map((t,i)=>i).filter(i=>teams[i].length<caps[i]);indexes.sort((a,b)=>teams[a].reduce((s,x)=>s+x.rating,0)-teams[b].reduce((s,x)=>s+x.rating,0));teams[indexes[0]].push(p);});
    let q=evaluate(teams,pairs,opts);
    // Random mode is a bounded shuffle; still optimizes a few swaps, not blind random.
@@ -59,7 +74,7 @@ const ArenaBalance = (()=>{
    for(let step=0;step<limit;step++){
     let move=null, candidate=q;
     for(let a=0;a<count;a++)for(let b=a+1;b<count;b++)for(let i=0;i<teams[a].length;i++)for(let j=0;j<teams[b].length;j++){
-     const x=teams[a][i],y=teams[b][j];teams[a][i]=y;teams[b][j]=x;
+     const x=teams[a][i],y=teams[b][j];if(locked(x)||locked(y))continue;teams[a][i]=y;teams[b][j]=x;
      const test=evaluate(teams,pairs,opts);teams[a][i]=x;teams[b][j]=y;
      if(test.gkExcess<candidate.gkExcess || (test.gkExcess===candidate.gkExcess && test.cost<candidate.cost-1e-8)){candidate=test;move=[a,b,i,j];}
     }

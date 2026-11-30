@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="smart-rating.js?v=20261130d"></script>
+<script src="smart-rating.js?v=20261130e"></script>
 <style>
 :root {
   /* surfaces */
@@ -5345,7 +5345,7 @@ function potmModalShell(innerHTML){
         document.body.appendChild(overlay);
     }
     overlay.innerHTML = `<div style="background:#141a24;border:1px solid #262f3f;box-shadow:0 20px 60px -12px rgba(0,0,0,.7);border-radius:18px;padding:20px;max-width:400px;width:100%;max-height:86vh;overflow:auto;">
-        <div style="font-family:'Bebas Neue',sans-serif;font-size:1.3rem;letter-spacing:2px;color:#f3f6fa;margin-bottom:4px;">⭐ Player of The Match</div>
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:1.3rem;letter-spacing:2px;color:#f3f6fa;margin-bottom:4px;">⭐ POTM &amp; echilibru</div>
         ${innerHTML}
     </div>`;
     overlay.style.display = 'flex';
@@ -5395,7 +5395,7 @@ async function openPotmVoteModal(matchId){
             <button onclick="closePotmModal()" style="width:100%;padding:11px;border-radius:9px;background:rgba(239,68,68,.1);border:1px solid #f87171;color:#ef4444;font-weight:700;cursor:pointer;">Închide</button>`);
         return;
     }
-    _potmMatch = h;
+    _potmMatch = getSessionRowsFor(h).slice().sort((a,b)=>String(a._dbId).localeCompare(String(b._dbId)))[0] || h;
     renderPotmStep1(participants);
 }
 
@@ -5439,9 +5439,9 @@ async function checkAlreadyVotedAndProceed(){
     try{
         const { data, error } = await sb.from('potm_votes')
             .select('id')
-            .eq('match_id', _potmMatch._dbId)
+            .in('match_id', getSessionRowsFor(_potmMatch).map(r=>r._dbId))
             .eq('voter_player_id', _potmVoter.id)
-            .maybeSingle();
+            .limit(1).maybeSingle();
         if (error) throw error;
         if (data){
             potmModalShell(`
@@ -5474,6 +5474,7 @@ function renderPotmStep3(){
             <option value="">— alege coechipierul —</option>
             ${options}
         </select>
+        <fieldset style="border:1px solid #30394a;border-radius:12px;padding:12px;margin:0 0 14px;min-width:0;"><legend style="font-weight:700;color:#f3f6fa;font-size:.85rem;">Cum ți s-au părut echipele?</legend><p style="font-size:.72rem;color:#8b96a8;margin:5px 0 8px;">Evaluează echilibrul, nu rezultatul. În aplicație sunt afișate doar totalurile; votul rămâne asociat ID-ului tău în baza de date.</p>${[[5,'Foarte echilibrate'],[4,'Echilibrate'],[3,'Acceptabile'],[2,'Dezechilibrate'],[1,'Foarte dezechilibrate']].map(([v,label])=>`<label style="display:flex;align-items:center;gap:10px;padding:10px 6px;min-height:44px;border-bottom:1px solid #262f3f;cursor:pointer;font-size:.84rem;"><input type="radio" name="balance_feedback" value="${v}" style="width:18px;height:18px;accent-color:#5b7fff;">${label}</label>`).join('')}</fieldset>
         <button id="potmSubmitVote" style="width:100%;padding:11px;border-radius:9px;background:linear-gradient(135deg,#123322,#2fd66b);border:1px solid #2fd66b;color:#fff;font-weight:700;cursor:pointer;">✅ Trimite Votul</button>
     `);
     document.getElementById('potmSubmitVote').onclick = submitPotmVote;
@@ -5484,6 +5485,8 @@ async function submitPotmVote(){
     const sel = document.getElementById('potmWhoVote');
     const votedId = parseInt(sel.value);
     if (!votedId){ showToast('⚠️ Alege pe cineva întâi!'); return; }
+    const balanceFeedback=Number(document.querySelector('input[name=balance_feedback]:checked')?.value);
+    if(![1,2,3,4,5].includes(balanceFeedback)){showToast('⚠️ Evaluează și echilibrul echipelor.');return;}
     const deadline = getSessionRowsFor(_potmMatch).map(r=>r.potmVoteDeadline).find(Boolean);
     if (deadline && Date.now() > new Date(deadline).getTime()){
         showToast('🔒 Votarea s-a închis între timp.');
@@ -5497,6 +5500,7 @@ async function submitPotmVote(){
             match_id: _potmMatch._dbId,
             voter_player_id: _potmVoter.id,
             voted_player_id: votedId,
+            balance_feedback: balanceFeedback,
         });
         if (error){
             // Constraint unique (match_id, voter_player_id) — a votat deja, poate din alt tab
@@ -5517,7 +5521,7 @@ async function submitPotmVote(){
             <div style="background:rgba(47,214,107,.12);border:1px solid rgba(47,214,107,.4);border-radius:10px;padding:16px;margin:14px 0;text-align:center;">
                 <div style="font-size:1.8rem;margin-bottom:6px;">🎉</div>
                 <div style="font-size:.9rem;color:#f3f6fa;font-weight:700;">Vot trimis!</div>
-                <div style="font-size:.78rem;color:#8b96a8;margin-top:4px;">Ai votat pentru <b>${votedPlayer?votedPlayer.name:'—'}</b></div>
+                <div style="font-size:.78rem;color:#8b96a8;margin-top:4px;">Ai votat pentru <b>${votedPlayer?votedPlayer.name:'—'}</b> și ai evaluat echilibrul echipelor.</div>
             </div>
             <button onclick="closePotmModal()" style="width:100%;padding:11px;border-radius:9px;background:linear-gradient(135deg,#123322,#2fd66b);border:1px solid #2fd66b;color:#fff;font-weight:700;cursor:pointer;">Gata</button>`);
     }catch(e){
