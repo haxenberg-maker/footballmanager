@@ -1,4 +1,5 @@
 /**
+ * V5: OVR = manual attributes only. Old tags/form/override remain stored, ignored.
  * ═══════════════════════════════════════════════════════════════════
  * smart-rating.js — SINGURA sursă de adevăr pentru rating: sistem
  * stil EA FC / FIFA, scală 1-99 (OVR), cu atribute PAC/SHO/PAS/DRI/
@@ -79,17 +80,7 @@ function getWinrateShrunk(p){
 }
 
 // ── Tag-uri active (admin-set) ───────────────────────────────────────
-function getPlayerActiveTagObjects(p){
-    const adminSet = new Set((p.adminTags||[]).map(String));
-    const result = [];
-    tagsConfig.forEach(tag=>{
-        const tid = String(tag.id);
-        if(!adminSet.has(tid)) return;
-        result.push({ id: tid, tag, adminSet: true });
-    });
-    return result;
-}
-
+function getPlayerActiveTagObjects(p){ return []; } // Legacy tags retained in DB, no active effects/UI.
 // ── Chimie (win-rate cu coechipierii) — folosit de Form Rating ──────
 function playerWonMatch(h, playerName){
     const inOrange = (h.orangePlayers||[]).includes(playerName);
@@ -391,21 +382,7 @@ function getPlayerDirectEaProfile(p){
  * Portarii (isGk) nu au bonus din tag-uri: `effects` e definit doar
  * pentru atributele de câmp (PAC/SHO/PAS/DRI/DEF/PHY).
  */
-function eaComputeTagBonus(p, isGk){
-    const keys = isGk ? GK_ATTR_KEYS : EA_ATTR_KEYS;
-    const bonus = {}; keys.forEach(k=>{ bonus[k]=0; });
-    if(isGk) return bonus;
-
-    const direct = getPlayerDirectEaProfile(p);
-    EA_DIRECT_KEYS.forEach(k=>{
-        const raw = Math.max(-EA_TAG_BONUS_CAP, Math.min(EA_TAG_BONUS_CAP, direct[k]||0));
-        bonus[k] += raw * EA_TAG_BONUS_SCALE;
-    });
-
-    keys.forEach(k=>{ bonus[k] = Math.max(-EA_TAG_BONUS_CAP, Math.min(EA_TAG_BONUS_CAP, Math.round(bonus[k]))); });
-    return bonus;
-}
-
+function eaComputeTagBonus(p, isGk){return Object.fromEntries((isGk?GK_ATTR_KEYS:EA_ATTR_KEYS).map(k=>[k,0]));}
 /**
  * eaComputeOutfieldAttributes — atributele finale (1-99) ale unui
  * jucător de câmp: manual (setat de admin) + bonus tag-uri, clampuit.
@@ -450,7 +427,7 @@ function eaComputeBaseOVR(p){
     const group = getPlayerPrimaryGroup(p) || 'MID';
     if (group === 'GK'){
         const gk = eaComputeGkAttributes(p);
-        const ovr = Math.round((gk.DIV + gk.HAN + gk.REF + gk.POS + gk.KIC*0.6 + gk.SPD*0.4) / 4.2);
+        const ovr = Math.round((gk.DIV + gk.HAN + gk.REF + gk.POS + gk.KIC*0.6 + gk.SPD*0.4) / 5);
         return { ovr: Math.max(1, Math.min(99, ovr)), group, attrs: gk, isGk: true };
     }
     const attrs = eaComputeOutfieldAttributes(p);
@@ -640,7 +617,7 @@ function eaComputeFormDelta(p, context = {}){
  */
 function eaGetPlayerCard(p, context = {}){
     const base = eaComputeBaseOVR(p);
-    const formResult = base.isGk ? { delta:0, signals:[] } : eaComputeFormDelta(p, context);
+    const formResult = { delta:0, signals:[] }; // Historical statistics never modify OVR.
     const current = Math.max(1, Math.min(99, base.ovr + formResult.delta));
     const stars = base.isGk ? { skillMoves:1, weakFoot:3 } : eaComputeStarRatings(base.attrs);
     return {
@@ -679,7 +656,6 @@ function eaComputeTeamLineOVR(teamPlayers){
  * propagat la Chimie — folosit de doBalance() la echilibrarea echipelor.
  */
 function getSmartRating(p, context = {}){
-    if (p.adminRating != null) return Math.max(1, Math.min(99, Math.round(p.adminRating)));
     return eaGetPlayerCard(p, context).currentOVR;
 }
 
@@ -695,11 +671,11 @@ function getSmartRating(p, context = {}){
  * ═══════════════════════════════════════════════════════════════════
  */
 // Separate weights: affect team generation only, never individual OVR.
-const ARENA_BALANCE_DEFAULTS = {rating:2.4,positions:5,attributes:1,chemistry:8,rivalry:6};
+const ARENA_BALANCE_DEFAULTS = {rating:2.4,positions:5,attributes:1,keepers:1};
 const arenaBalanceWeights = {...ARENA_BALANCE_DEFAULTS};
-const ARENA_BALANCE_FIELDS = Object.entries({rating:['Diferență de OVR',5],positions:['Distribuție poziții',15],attributes:['Diferențe de atribute',5],chemistry:['Chimie istorică',20],rivalry:['Rivalități (doar modul activ)',20]}).map(([k,[label,max]])=>({key:'balance_v2_'+k,group:'⚖️ Echilibrare echipe (nu modifică OVR)',label,unit:'×',min:0,max,step:.1,default:ARENA_BALANCE_DEFAULTS[k],get:()=>arenaBalanceWeights[k],set:v=>{arenaBalanceWeights[k]=Math.max(0,Math.min(max,Number.isFinite(v)?v:ARENA_BALANCE_DEFAULTS[k]));}}));
-const ALGO_FIELDS = [
-    ...ARENA_BALANCE_FIELDS,
+const ARENA_BALANCE_FIELDS = Object.entries({rating:['Diferență de OVR',5],positions:['Distribuție poziții',15],attributes:['Diferențe atribute câmp',5],keepers:['Diferențe atribute portari',5]}).map(([k,[label,max]])=>({key:'balance_v2_'+k,group:'Echilibrare echipe',label,unit:'×',min:0,max,step:.1,default:ARENA_BALANCE_DEFAULTS[k],get:()=>arenaBalanceWeights[k],set:v=>{arenaBalanceWeights[k]=Math.max(0,Math.min(max,Number.isFinite(v)?v:ARENA_BALANCE_DEFAULTS[k]));}}));
+const ALGO_FIELDS = ARENA_BALANCE_FIELDS; // Only active controls; historical statistics keep legacy config read-only.
+const LEGACY_ALGO_FIELDS = [
     // ── Base OVR — Bonus din Tag-uri ──
     { key:'ea_tag_bonus_cap', group:'🏷️ Bonus Tag-uri (Base OVR)',
       label:'Cât poate un tag să tragă un atribut', unit:'OVR',
@@ -820,12 +796,12 @@ function algoFieldsPayloadForSave(){
 /** Aplică rândurile citite din `algo_settings` (key,value) peste ALGO_FIELDS. */
 function applyAlgoSettingsRows(rows){
     (rows||[]).forEach(row=>{
-        const f = ALGO_FIELDS.find(x=>x.key===row.key);
+        const f = [...ALGO_FIELDS,...LEGACY_ALGO_FIELDS].find(x=>x.key===row.key);
         if(!f) return;
         const v = parseFloat(row.value);
         if(!isNaN(v)) f.set(v);
     });
-    ALGO_FIELDS.forEach(f=>{ if(isNaN(f.get())) f.set(f.default); });
+    [...ALGO_FIELDS,...LEGACY_ALGO_FIELDS].forEach(f=>{ if(isNaN(f.get())) f.set(f.default); });
 }
 /** Resetează toate cadranele la valorile implicite. */
 function resetAlgoFieldsToDefaults(){ ALGO_FIELDS.forEach(f=>f.set(f.default)); }

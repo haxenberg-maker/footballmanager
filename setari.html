@@ -7,7 +7,7 @@
 <title>Setări · Arena Friends FC</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="smart-rating.js?v=20261130b"></script>
+<script src="smart-rating.js?v=20261130c"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-height:100vh;}
@@ -279,6 +279,8 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
     .quick-nav{display:none;}
 }
 </style>
+<link rel="stylesheet" href="player-editor.css?v=20261130c">
+<script src="player-editor.js?v=20261130c"></script>
 </head>
 <body>
 <div class="layout">
@@ -296,9 +298,6 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
         <div class="sb-divider"></div>
         <div class="sb-item" onclick="switchSection('algorithm')" id="sb-algorithm">
             <span class="sb-icon">⚙️</span><span class="sb-label">Algoritm</span>
-        </div>
-        <div class="sb-item" onclick="switchSection('tags')" id="sb-tags">
-            <span class="sb-icon">🏷️</span><span class="sb-label">Tag-uri</span>
         </div>
         <div class="sb-item" onclick="switchSection('milestones')" id="sb-milestones">
             <span class="sb-icon">🎖️</span><span class="sb-label">Milestone-uri</span>
@@ -340,7 +339,6 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
 <div class="mobile-tabs">
     <div class="mobile-tab active" onclick="switchSection('players')"><span class="mt-ico">👤</span><span>Jucători</span></div>
     <div class="mobile-tab" onclick="switchSection('algorithm')"><span class="mt-ico">⚙️</span><span>Algoritm</span></div>
-    <div class="mobile-tab" onclick="switchSection('tags')"><span class="mt-ico">🏷️</span><span>Tag-uri</span></div>
     <div class="mobile-tab" onclick="switchSection('milestones')"><span class="mt-ico">🎖️</span><span>Milestone</span></div>
     <div class="mobile-tab" onclick="switchSection('potm')"><span class="mt-ico">⭐</span><span>POTM</span></div>
     <div class="mobile-tab" onclick="switchSection('awards')"><span class="mt-ico">🏆</span><span>Premii</span></div>
@@ -354,7 +352,7 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
 <div class="section active" id="sec-players">
     <div class="panel-header">
         <div class="panel-title">Jucători</div>
-        <div class="panel-sub">Editează name, rating override</div>
+        <div class="panel-sub">Profil, atribute, poziții și disponibilitate</div>
     </div>
     <div class="panel-body">
         <div class="card">
@@ -378,31 +376,14 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
 <div class="section" id="sec-algorithm">
     <div class="panel-header">
         <div class="panel-title">Algoritm OVR (EA FC)</div>
-        <div class="panel-sub">Atributele se setează manual per jucător · aici doar bonusul din tag-uri</div>
+        <div class="panel-sub">OVR calculat din atribute · ponderi pentru echilibrarea echipelor</div>
     </div>
     <div class="panel-body">
         <div class="card">
             <div class="card-title">⚙️ Setări</div>
             <div class="algo-panel-grid weights-grid" id="weightsList"></div>
         </div>
-        <div style="font-size:.62rem;color:#555;text-align:center;padding:4px 0 8px;">🏷️ Efectele in-line ale fiecărui tag (ce alimentează direct PAC/SHO/PAS/DRI/DEF/PHY) se editează în secțiunea <strong>Tag-uri</strong>.</div>
-
-        <div class="card">
-            <div class="card-title">📜 Istoric Sezoane Trecute în OVR</div>
-            <div style="font-size:.68rem;color:#555;margin-bottom:10px;line-height:1.5;">
-                Cât de mult contează golurile/asisturile/victoriile din sezoanele <strong>ARHIVATE</strong> (nu doar sezonul curent) la calculul ratingului unui jucător. La <strong>0%</strong>, doar sezonul curent contează — după ce „Încheiei Sezonul" din secțiunea <strong>Sezon</strong> și victoriile/meciurile pornesc de la 0, ratingul unui jucător bun poate scădea brusc, pentru că istoricul lui nu mai cântărește nimic. Crește valoarea de mai jos ca ratingul să rămână stabil peste reset-uri de sezon.
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-                <input id="pastSeasonWeightInput" type="range" min="0" max="100" step="5" value="30"
-                    style="flex:1;accent-color:var(--accent);"
-                    oninput="savePastSeasonWeight(this.value)">
-                <span id="pastSeasonWeightVal" style="min-width:46px;text-align:right;font-weight:700;color:#fff;">30%</span>
-            </div>
-            <div style="font-size:.6rem;color:#7a6a40;background:rgba(255,193,7,.08);border:1px solid rgba(255,193,7,.25);border-radius:8px;padding:7px 9px;margin-top:10px;line-height:1.5;">
-                ⚠️ Important: valoarea de mai sus e doar <strong>stocată</strong> aici (în <code>algo_settings</code>, cheia <code>past_season_weight</code>). Ca să influențeze efectiv ratingul calculat, formula din <code>smart-rating.js</code> trebuie să citească și ea această valoare — fișierul ăla e extern și nu a fost editat încă. Dacă vrei ca setarea asta să aibă efect real, spune și trimite <code>smart-rating.js</code> ca să-l conectez.
-            </div>
-        </div>
-
+        <p style="font-size:.82rem;color:#aab8bf;line-height:1.5;margin:12px 0;">Ratingul individual se calculează numai din atributele manuale și poziția principală. Golurile, istoricul, tag-urile și ratingurile forțate nu influențează OVR. Ponderile de mai sus afectează doar repartizarea echipelor.</p>
         <div class="save-bar show" id="algoSaveBar">
             <button class="reset-btn-sm" onclick="resetAlgorithm()">↺ Reset</button>
             <button class="save-btn" onclick="saveAlgorithm()">💾 Salvează Algoritmul</button>
@@ -710,6 +691,7 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
 
 <div class="toast" id="toast"></div>
 
+<dialog id="settingsPlayerDialog" class="ape-dialog" oncancel="event.preventDefault();closeSettingsPlayer()"><div class="ape-dialog-header"><strong id="settingsPlayerTitle">Editează jucător</strong><button type="button" onclick="closeSettingsPlayer()" aria-label="Închide">✕</button></div><div class="ape-dialog-body" id="settingsPlayerBody"></div></dialog>
 <script>
 // ── Supabase ──────────────────────────────────────────────────────
 const SUPABASE_URL='https://lfnumwbjikiyngdxsgrk.supabase.co';
@@ -934,9 +916,7 @@ async function moveRule(id, dir){
 
 // ── Load ──────────────────────────────────────────────────────────
 async function loadAll(){
-    // Tags
-    const{data:tc}=await sb.from('tags_config').select('*').order('sort_order');
-    tagsConfig=tc||[];
+    // Legacy tag data no longer needed for player OVR.
     // Milestone-uri (seed cu praguri implicite dacă tabela e goală, prima rulare)
     try{
         const{data:mc,error}=await sb.from('milestone_config').select('*').order('category').order('threshold');
@@ -973,7 +953,7 @@ async function loadAll(){
     const{data:pr}=await sb.from('players').select('*,ratings(*)').order('name');
     db.players=(pr||[]).map(p=>({secretCode:p.secret_code||null,role:p.role||null,
         positionPrimary:p.position_primary||null, positionSecondary:p.position_secondary||null,
-        id:p.id,name:p.name,status:p.status||'bench',
+        id:p.id,name:p.name,nameAliases:p.name_aliases||[],preferredDays:ArenaPlayerEditor.normDays(p.preferred_days),status:p.status||'bench',
         wins:p.wins||0,games:p.games||0,
         matchHistory:p.match_history||[],
         adminRating:p.admin_rating!=null?parseFloat(p.admin_rating):null,
@@ -1106,46 +1086,29 @@ async function loadAll(){
 }
 
 // ── PLAYERS SECTION ───────────────────────────────────────────────
-function buildPlayerEditList(){
-    const sorted=[...db.players].sort((a,b)=>getSmartRating(b)-getSmartRating(a));
-    document.getElementById('playerEditList').innerHTML=sorted.map(p=>{
-        const wr=p.games>0?((p.wins/p.games)*100).toFixed(0)+'%':'—';
-        const forced=p.adminRating!=null;
-        return `<div class="player-row">
-            <span class="p-id">#${p.id}</span>
-            <input class="p-input" type="text" value="${p.name}" id="editname-${p.id}"
-                onkeydown="if(event.key==='Enter')savePlayerName(${p.id})">
-            <span class="p-stats">★${getSmartRating(p)} · ${wr}</span>
-            <button class="btn-sm btn-save" onclick="savePlayerName(${p.id})">✓</button>
-            <button class="btn-sm btn-del" onclick="deletePlayer(${p.id})">🗑️</button>
-            <div style="width:100%;padding-left:32px;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
-    <div class="ar-wrap" style="margin-right:4px;">
-                    <span class="ar-lbl">⚡ Poz. Primary</span>
-                    <select class="ar-input" id="posP-${p.id}" style="width:130px;color:${p.positionPrimary&&POSITIONS[p.positionPrimary]?POSITIONS[p.positionPrimary].color:'#7d6849'};" onchange="savePlayerPosition(${p.id},'primary')">
-                        <option value="">—</option>
-                        ${Object.entries(POSITIONS).map(([k,v])=>`<option value="${k}" ${p.positionPrimary===k?'selected':''}>${v.emoji} ${k} · ${v.label}</option>`).join('')}
-                    </select>
-                </div>
-                <div class="ar-wrap" style="margin-right:4px;">
-                    <span class="ar-lbl">🔄 Poz. Secondary</span>
-                    <select class="ar-input" id="posS-${p.id}" style="width:130px;color:${p.positionSecondary&&POSITIONS[p.positionSecondary]?POSITIONS[p.positionSecondary].color:'#7d6849'};" onchange="savePlayerPosition(${p.id},'secondary')">
-                        <option value="">—</option>
-                        ${Object.entries(POSITIONS).map(([k,v])=>`<option value="${k}" ${p.positionSecondary===k?'selected':''}>${v.emoji} ${k} · ${v.label}</option>`).join('')}
-                    </select>
-                </div>
-                <div class="ar-wrap${forced?' forced':''}">
-                    <span class="ar-lbl${forced?' forced':''}">${forced?'👑 Rating forțat':'★ Override'}</span>
-                    <input type="number" class="ar-input${forced?' forced':''}" id="ar-${p.id}"
-                        min="1" max="99" step="1"
-                        value="${forced?Math.round(p.adminRating):''}" placeholder="—"
-                        oninput="saveAdminRating(${p.id})">
-                    ${forced?`<button class="ar-clear" onclick="clearAdminRating(${p.id})">✕</button>`:''}
-                </div>
-            </div>
-        </div>`;
-    }).join('');
+let settingsPlayerEditor=null;
+async function settingsCanEdit(){
+ const {data,error}=await sb.auth.getUser();if(error||!data?.user)return false;
+ const user=data.user;if(user.email==='evoluttionofall@gmail.com')return true;
+ const result=await sb.from('profiles').select('role').eq('id',user.id).maybeSingle();return !result.error&&result.data?.role==='admin';
 }
-
+function closeSettingsPlayer(){if(settingsPlayerEditor?.busy())return;if(settingsPlayerEditor?.dirty()&&!confirm('Renunți la modificările nesalvate?'))return;settingsPlayerEditor=null;document.getElementById('settingsPlayerDialog').close();}
+async function openSettingsPlayer(id){
+ const p=db.players.find(x=>String(x.id)===String(id));if(!p)return;
+ try{const admin=await settingsCanEdit();if(!admin)return showToast('⚠️ Autentifică-te ca administrator în pagina principală.');
+ const dialog=document.getElementById('settingsPlayerDialog');document.getElementById('settingsPlayerTitle').textContent=p.name;
+ settingsPlayerEditor=ArenaPlayerEditor.mount(document.getElementById('settingsPlayerBody'),p,{admin,onError:e=>showToast('⚠️ '+e.message),onSave:async draft=>{
+ if(!await settingsCanEdit())throw Error('Sesiunea administratorului a expirat.');
+ const data=await ArenaPlayerEditor.persist(sb,p,draft);if(!data)return;
+ Object.assign(p,{name:data.name,nameAliases:data.name_aliases||p.nameAliases,manualAttrs:data.manual_attrs,positionPrimary:data.position_primary,positionSecondary:data.position_secondary,role:data.role,preferredDays:ArenaPlayerEditor.normDays(data.preferred_days)});
+ settingsPlayerEditor=null;dialog.close();buildPlayerEditList();showToast('✓ Profil salvat · '+data.name);await loadAll();
+ }});dialog.showModal();}catch(e){showToast('⚠️ '+e.message);}
+}
+function buildPlayerEditList(){
+ const root=document.getElementById('playerEditList');root.replaceChildren();const search=document.createElement('input');search.type='search';search.placeholder='Caută jucător…';search.className='p-input';search.style.cssText='width:100%;margin-bottom:10px;min-height:44px;font-size:16px';root.append(search);const list=document.createElement('div');root.append(list);
+ const draw=()=>{list.replaceChildren();[...db.players].sort((a,b)=>a.name.localeCompare(b.name,'ro')).filter(p=>p.name.toLowerCase().includes(search.value.toLowerCase())).forEach(p=>{
+ const row=document.createElement('div');row.className='ape-list-row';const info=document.createElement('div');info.className='ape-list-info';const name=document.createElement('strong');name.textContent=p.name;const meta=document.createElement('small');meta.textContent=(getPlayerPrimaryPos(p)||'Poziție nesetată')+' · ID '+p.id;info.append(name,meta);const ovr=document.createElement('span');ovr.className='ape-list-rating';ovr.textContent=getSmartRating(p);const edit=document.createElement('button');edit.className='btn-sm btn-save';edit.textContent='Editează';edit.onclick=()=>openSettingsPlayer(p.id);const del=document.createElement('button');del.className='btn-sm btn-del';del.textContent='✕';del.title='Șterge jucător';del.onclick=async()=>{if(await settingsCanEdit())deletePlayer(p.id);else showToast('⚠️ Doar administratorul poate șterge jucători.');};row.append(info,ovr,edit,del);list.append(row);});};search.oninput=draw;draw();
+}
 async function savePlayerName(id){
     const el=document.getElementById('editname-'+id);if(!el)return;
     const name=el.value.trim();if(!name)return;
@@ -1236,7 +1199,7 @@ function buildAlgorithmPanel(){
     `).join('') + `
         <div style="grid-column:1/-1;font-size:.65rem;color:#555;margin-top:10px;line-height:1.5;padding-top:10px;border-top:1px dashed #2a2d3a;">
             Atributele de bază (PAC/SHO/PAS/DRI/DEF/PHY) se setează manual per jucător, cu +/− direct din
-            modalul lui (în app). Ponderile din grupul Echilibrare echipe nu schimbă ratingul individual. Celelalte setări controlează Form Rating și bonusul de tag-uri.
+            editorul de profil. Ponderile schimbă exclusiv distribuția echipelor, nu OVR-ul individual.
         </div>`;
     document.getElementById('weightsList').innerHTML=html;
 }
@@ -1271,9 +1234,7 @@ function computeAlgoPreviewDeltas(){
     return results;
 }
 
-function saveAlgorithm(){
-    showAlgoPreview();
-}
+async function saveAlgorithm(){if(!await settingsCanEdit())return showToast("⚠️ Doar administratorul poate salva.");await commitAlgorithmSave();}
 
 function showAlgoPreview(){
     const results=computeAlgoPreviewDeltas();
@@ -1341,6 +1302,7 @@ async function commitAlgorithmSave(){
     }catch(e){showToast('⚠️ '+e.message);}
 }
 async function resetAlgorithm(){
+    if(!await settingsCanEdit())return showToast("⚠️ Doar administratorul poate reseta.");
     resetAlgoFieldsToDefaults();
     try{
         const {error}=await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(),{onConflict:'key'});if(error)throw error;

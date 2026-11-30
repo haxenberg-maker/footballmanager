@@ -5,19 +5,14 @@ const ArenaBalance = (()=>{
  const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
  const key=(a,b)=>JSON.stringify([String(a),String(b)].sort());
  function evaluate(teams,pairs={},options={}){
-  const weights={rating:2.4,positions:5,attributes:1.0,chemistry:8,rivalry:6,...options.weights};
+  const weights={rating:2.4,positions:5,attributes:1.0,keepers:1,...options.weights};
   const stats=teams.map(t=>{
    const roles={GK:0,DEF:0,MID:0,FWD:0};t.forEach(p=>{if(p.group in roles)roles[p.group]++;});
    const field=t.filter(p=>p.group!=='GK');
    const attrs=['PAC','SHO','PAS','DRI','DEF','PHY'].map(k=>field.length?avg(field.map(p=>p.attrs[k]??40)):null);
-   let known=0,chem=0,bad=0,rivals=0;
-   for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++){
-    const pair=pairs[key(t[i].id,t[j].id)]; if(!pair)continue;
-    if(pair.games>=4){known++;chem+=pair.chem;if(pair.chem<.4)bad++;}
-    if(pair.rival)rivals++;
-   }
-   const possible=t.length*(t.length-1)/2;
-   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,known,chem:known?chem/known:.5,bad,rivals,possible};
+   const keepers=t.filter(p=>p.group==='GK');
+   const gkAttrs=['DIV','HAN','KIC','REF','POS','SPD'].map(k=>keepers.length?avg(keepers.map(p=>p.attrs[k]??40)):null);
+   return {n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs};
   });
   const empty=stats.filter(t=>!t.n).length;
   const sizeGap=spread(stats.map(t=>t.n)), ratingGap=spread(stats.filter(t=>t.n).map(t=>t.ovr));
@@ -26,12 +21,10 @@ const ArenaBalance = (()=>{
   const roleGap=['DEF','MID','FWD'].reduce((s,k)=>s+Math.max(0,spread(stats.map(t=>t.roles[k]))-1),0);
   const attrGaps=Array.from({length:6},(_,i)=>spread(stats.map(t=>t.attrs[i]).filter(x=>x!==null)));
   const attrGap=avg(attrGaps), maxAttrGap=Math.max(...attrGaps);
-  const chemGap=spread(stats.map(t=>t.chem));
-  const bad=stats.reduce((s,t)=>s+t.bad,0), rivals=stats.reduce((s,t)=>s+t.rivals,0), possible=stats.reduce((s,t)=>s+t.possible,0);
-  const rivalryRatio=possible?rivals/possible:0;
-  const penalties={rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,chemistry:(chemGap+(possible?bad/possible:0))*weights.chemistry,rivalry:options.rivalry?rivalryRatio*weights.rivalry:0,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
+  const keeperGap=avg(Array.from({length:6},(_,i)=>spread(stats.map(t=>t.gkAttrs[i]).filter(x=>x!==null))));
+  const penalties={rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
   const cost=Object.values(penalties).reduce((s,n)=>s+n,0);
-  return {stats,score:clamp(Math.round(100-cost),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,chemGap,bad,rivals,empty,penalties};
+  return {stats,score:clamp(Math.round(100-cost),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,keeperGap,empty,penalties};
  }
  function shuffle(a,rng){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
  function generate(players,count,pairs={},options={},rng=Math.random){

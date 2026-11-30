@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261130b';
+const APP_VERSION = '20261130c';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -364,7 +364,7 @@ async function onAuthSuccess(user) {
 async function loadAll() {
     showLoading(true);
     try {
-        await loadTagsConfig();
+        // Legacy status definitions are no longer loaded or seeded.
         await loadMilestoneConfig();
         await loadAlgoSettings();
         _algoSnapshot = snapshotAlgoFields(); // baseline pt preview "înainte/după"
@@ -1255,8 +1255,8 @@ function renderEaCard(p){
  * buildModalStats, care nu atinge deloc #modalEaCard). */
 function refreshPlayerModalRatings(p){
     const eaEl = document.getElementById('modalEaCard');
-    if(eaEl) eaEl.innerHTML = renderEaCard(p);
-    if(p.adminRating == null){
+    if(eaEl) eaEl.replaceChildren();
+    if(true){
         const card = eaGetPlayerCard(p);
         const bigEl = document.getElementById('modalRatingBig');
         if(bigEl){
@@ -1543,7 +1543,7 @@ function render(){
             }).join('');
             // OVR color based on value (1-99)
             const smartNum = smart;
-            const smartColor = p.adminRating!=null?'var(--orange)':smartNum>=80?'#1b7a43':smartNum>=65?'#8a6800':smartNum>=50?'#9c4f00':'#e57373';
+            const smartColor = smartNum>=80?'#1b7a43':smartNum>=65?'#8a6800':smartNum>=50?'#9c4f00':'#e57373';
             const teamCls = p.status==='orange'?'team-orange':p.status==='green'?'team-green':p.status==='bench'?'team-bench':p.status==='white'?'team-white':'';
             // Tier de card stil EA FC, în funcție de OVR — bronze/silver/gold/special.
             const tierCls = smartNum>=85?'tier-special':smartNum>=75?'tier-gold':smartNum>=65?'tier-silver':'tier-bronze';
@@ -1573,7 +1573,7 @@ function render(){
                 <div class="player-rank-label ${rankClass}"></div>
                 <div class="fifa-card-body">
                     <div class="fifa-rating-col">
-                        <div class="fifa-rating-num" style="color:${smartColor};">${smart}${p.adminRating!=null?'<span style="font-size:.5rem;">👑</span>':''}</div>
+                        <div class="fifa-rating-num" style="color:${smartColor};">${smart}</div>
                         <div class="fifa-rating-lbl" style="color:${smartColor};font-size:.45rem;letter-spacing:.8px;">OVR</div>
                         <div class="form-row" style="margin-top:5px;justify-content:center;padding-top:4px;border-top:1px solid rgba(255,255,255,.05);">
                             ${dots5}
@@ -1587,9 +1587,7 @@ function render(){
                             ${goalsLine}${gcLine}
                         </div>
                         ${attrsRowHtml}
-                        <div class="ptag-row">${tagPreviewHtml||'<span style="font-size:.62rem;color:#7d6849;">Fără statusuri</span>'}</div>
                         ${renderMilestoneBadges(p)}
-                        ${renderSpeedBadge(p)}
                     </div>
                 </div>`;
             if(admin){
@@ -3142,7 +3140,7 @@ function openSettings(){
 }
 function closeSettings(){document.getElementById('settingsOverlay').style.display='none';}
 function switchSettingsTab(tab){
-    const tabNames=['players','accounts','notifications','export','algorithm','tags','season'];
+    const tabNames=['players','accounts','notifications','export','algorithm','season'];
     document.querySelectorAll('.settings-tab').forEach((t,i)=>t.classList.toggle('active',tabNames[i]===tab));
     document.querySelectorAll('.settings-panel').forEach(p=>p.classList.remove('active'));
     document.getElementById('panel-'+tab)?.classList.add('active');
@@ -3151,38 +3149,11 @@ function switchSettingsTab(tab){
     if(tab==='tags') buildTagsPanel();
 }
 function buildPlayerEditList(){
-    const sorted=[...db.players].sort((a,b)=>getSmartRating(b)-getSmartRating(a));
-
-    document.getElementById('playerEditList').innerHTML=sorted.map(p=>{
-        const wr=p.games>0?((p.wins/p.games)*100).toFixed(0)+'%':'—';
-        const smartReal = p.adminRating != null
-            ? `<span style="color:var(--orange);font-weight:700;">⭐ ${Math.round(p.adminRating)} 👑</span>`
-            : `⭐${getGeneralAvg(p).toFixed(1)} | ★${getSmartRating(p)} ${wr}`;
-        const hasOverride = p.adminRating != null;
-        return `<div class="player-edit-row" style="flex-wrap:wrap;gap:4px;">
-            <span class="player-edit-id">#${p.id}</span>
-            <input class="player-edit-input" type="text" value="${p.name}" id="editname-${p.id}" onkeydown="if(event.key==='Enter')savePlayerName(${p.id})">
-            <span class="player-edit-stats" style="font-size:.72rem;">${smartReal}</span>
-            <button class="btn-save-name" onclick="savePlayerName(${p.id})">✓</button>
-            <button class="btn-delete-player" onclick="deletePlayer(${p.id})">🗑️</button>
-            <div style="width:100%;display:flex;gap:6px;padding-left:28px;flex-wrap:wrap;align-items:center;">
-                <!-- Hard-set rating override -->
-                <div style="display:flex;align-items:center;gap:5px;background:#fff7e8;border:1px solid ${hasOverride?'var(--orange)':'#e3d3ac'};border-radius:8px;padding:4px 8px;flex-shrink:0;">
-                    <span style="font-size:.6rem;color:${hasOverride?'var(--orange)':'#444'};text-transform:uppercase;letter-spacing:1px;white-space:nowrap;">
-                        ${hasOverride?'👑 Rating forțat':'★ Override'}
-                    </span>
-                    <input type="number" id="ar-${p.id}" min="1" max="99" step="1"
-                        value="${p.adminRating != null ? Math.round(p.adminRating) : ''}"
-                        placeholder="—"
-                        style="width:44px;background:transparent;border:none;color:${hasOverride?'var(--orange)':'#7d6849'};font-family:'Bebas Neue',sans-serif;font-size:.95rem;text-align:center;outline:none;"
-                        oninput="saveAdminRatingList(${p.id})">
-                    ${hasOverride?`<button onclick="clearAdminRatingList(${p.id})" title="Șterge override" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:.75rem;padding:0 2px;">✕</button>`:''}
-                </div>
-            </div>
-        </div>`;
-    }).join('');
+ const root=document.getElementById('playerEditList');root.replaceChildren();
+ const search=document.createElement('input');search.type='search';search.placeholder='Caută jucător…';search.className='ape-input';root.append(search);const list=document.createElement('div');root.append(list);
+ const draw=()=>{list.replaceChildren();[...db.players].sort((a,b)=>a.name.localeCompare(b.name,'ro')).filter(p=>p.name.toLowerCase().includes(search.value.toLowerCase())).forEach(p=>{
+ const row=document.createElement('div');row.className='ape-list-row';const info=document.createElement('div');info.className='ape-list-info';const name=document.createElement('strong');name.textContent=p.name;const meta=document.createElement('small');meta.textContent=(getPlayerPrimaryPos(p)||'Poziție nesetată')+' · ID '+p.id;info.append(name,meta);const ovr=document.createElement('span');ovr.className='ape-list-rating';ovr.textContent=getSmartRating(p);const edit=document.createElement('button');edit.textContent='Editează';edit.onclick=()=>{closeSettings();openModal(p.id);};const del=document.createElement('button');del.textContent='Șterge';del.onclick=()=>deletePlayer(p.id);if(isAdmin())row.append(info,ovr,edit,del);else row.append(info,ovr,edit);list.append(row);});};search.oninput=draw;draw();
 }
-
 // Notă: exista un bug preexistent aici — două funcții numite identic
 // saveAdminRating/clearAdminRating (asta + cea din modalul jucătorului
 // mai jos), a doua rescriind-o pe prima, deci inputul din lista asta
@@ -3535,7 +3506,7 @@ function buildAlgorithmPanel(){
     `).join('') + `
         <div style="grid-column:1/-1;font-size:.62rem;color:#9c7a4a;margin-top:8px;line-height:1.4;">
             Atributele de bază (PAC/SHO/PAS/DRI/DEF/PHY) se setează MANUAL, per jucător, cu +/− direct din modalul lui.
-            Tot ce vezi mai sus e Form Rating + bonus de Tag-uri — modificatorul de moment peste valoarea de bază.
+            Ponderile schimbă exclusiv echilibrarea echipelor. OVR este calculat numai din atributele manuale.
         </div>`;
     document.getElementById('weightsList').innerHTML = html;
     renderAlgoPreviewInline();
@@ -3582,9 +3553,7 @@ function computeAlgoPreviewDeltas(){
     return results;
 }
 
-function saveAlgorithm(){
-    showAlgoPreview();
-}
+function saveAlgorithm(){if(isAdmin())commitAlgorithmSave();}
 
 function showAlgoPreview(){
     const results = computeAlgoPreviewDeltas();
@@ -3650,6 +3619,7 @@ async function commitAlgorithmSave(){
 }
 
 async function resetAlgorithm(){
+    if(!isAdmin())return;
     resetAlgoFieldsToDefaults();
     try{
         const {error}=await sb.from('algo_settings').upsert(algoFieldsPayloadForSave(), {onConflict:'key'});if(error)throw error;
@@ -3967,6 +3937,8 @@ function copyPlayerLink(){
 }
 
 function openModal(id){
+    if(arenaPlayerEditor?.busy() || (arenaPlayerEditor?.dirty() && !confirm("Renunți la modificările nesalvate?")))return;
+    arenaPlayerEditor=null;
     currentPlayerId=id;
     const p=db.players.find(x=>x.id==id);
     if(!p) return;
@@ -3989,14 +3961,14 @@ function openModal(id){
     document.getElementById('modalAvatar').style.borderColor = teamColor;
     document.getElementById('modalAvatar').style.color = teamColor;
     document.getElementById('modalPlayerName').textContent = p.name;
-    renderProfileWeekdays(p,true);
+    // Weekly preferences now edited in the shared player editor.
 
     // OVR (EA FC) — 1-99, întreg
     const smart = getSmartRating(p);
-    const smartColor = p.adminRating!=null?'var(--orange)':smart>=80?'#1b7a43':smart>=65?'#8a6800':smart>=50?'#9c4f00':'#e57373';
-    document.getElementById('modalRatingBig').textContent = p.adminRating!=null ? p.adminRating+' 👑' : smart;
+    const smartColor = smart>=80?'#1b7a43':smart>=65?'#8a6800':smart>=50?'#9c4f00':'#e57373';
+    document.getElementById('modalRatingBig').textContent = smart;
     document.getElementById('modalRatingBig').style.color = smartColor;
-    document.getElementById('modalRatingLabel').textContent = p.adminRating!=null ? 'FORȚAT' : 'OVR';
+    document.getElementById('modalRatingLabel').textContent = 'OVR';
 
     // Form dots (last 5)
     const form = getFormIndex(p);
@@ -4034,12 +4006,12 @@ function openModal(id){
 
     // EA FC card (atribute 1-99, OVR pozițional, ★) — vezi eaGetPlayerCard în smart-rating.js
     const eaEl = document.getElementById('modalEaCard');
-    if(eaEl) eaEl.innerHTML = renderEaCard(p);
+    if(eaEl) eaEl.replaceChildren();
 
     // Build tabs
     buildModalStats(p);
     buildModalQuickGlance(p);
-    buildModalChemPreview(p);
+    // Chemistry remains available in its own tab.
     buildPlayerMatchHistory(p);
     buildChemistry(p);
     buildRatingsList(p);
@@ -4063,205 +4035,21 @@ function switchModalTab(tab){
 }
 
 // ── buildModalStats — with Live Preview Editor ───────────────────
+let arenaPlayerEditor=null;
 function buildModalStats(p){
-    const admin = isAdmin();
-
-    // ── Stats Edit Panel (admin only) ─────────────────────────────
-    const statsEditPanel = document.getElementById('statsEditPanel');
-    if (statsEditPanel) {
-        if (admin) {
-            statsEditPanel.style.display = 'block';
-            statsEditPanel.innerHTML = `
-                <div style="background:#fffaf0;border:1px solid #e3d3ac;border-radius:10px;padding:10px 14px;margin-bottom:10px;">
-                    <div style="font-size:.65rem;color:#7d6849;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">✏️ Editare statistici</div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
-                        <div>
-                            <div style="font-size:.6rem;color:#6b5840;margin-bottom:4px;">⚽ Goluri</div>
-                            <input type="number" min="0" id="editGoals" value="${p.totalGoals||0}"
-                                style="width:100%;background:#fdf3df;border:1px solid #d3bd8c;color:#1b7a43;padding:6px;border-radius:7px;font-family:'Bebas Neue',sans-serif;font-size:1.1rem;text-align:center;outline:none;">
-                        </div>
-                        <div>
-                            <div style="font-size:.6rem;color:#6b5840;margin-bottom:4px;">🏆 Victorii</div>
-                            <input type="number" min="0" id="editWins" value="${p.wins||0}"
-                                style="width:100%;background:#fdf3df;border:1px solid #d3bd8c;color:#1b7a43;padding:6px;border-radius:7px;font-family:'Bebas Neue',sans-serif;font-size:1.1rem;text-align:center;outline:none;">
-                        </div>
-                        <div>
-                            <div style="font-size:.6rem;color:#6b5840;margin-bottom:4px;">🎮 Meciuri</div>
-                            <input type="number" min="0" id="editGames" value="${p.games||0}"
-                                style="width:100%;background:#fdf3df;border:1px solid #d3bd8c;color:#5c4a32;padding:6px;border-radius:7px;font-family:'Bebas Neue',sans-serif;font-size:1.1rem;text-align:center;outline:none;">
-                        </div>
-                    </div>
-                    <button onclick="saveStatsEdit(${p.id})"
-                        style="margin-top:10px;width:100%;background:rgba(61,90,254,.15);border:1px solid #3d5afe;color:#1554b3;padding:8px;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer;">
-                        💾 Salvează statistici
-                    </button>
-                </div>`;
-        } else {
-            statsEditPanel.style.display = 'none';
-        }
-    }
-
-    // ── Admin Rating Override ─────────────────────────────────────
-    const arPanel = document.getElementById('adminRatingPanel');
-    if(arPanel){
-        if(admin){
-            const curVal = p.adminRating != null ? p.adminRating : '';
-            arPanel.style.display = 'block';
-            arPanel.innerHTML = `
-                <div style="background:#fffaf0;border:1px solid ${p.adminRating!=null?'var(--orange)':'#e3d3ac'};border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                    <span style="font-size:.7rem;color:#7d6849;text-transform:uppercase;letter-spacing:1px;flex:1;">👑 Rating Admin Override</span>
-                    <input type="number" id="adminRatingInput" min="1" max="99" step="1"
-                        value="${curVal}" placeholder="—"
-                        style="width:60px;background:#fdf3df;border:1px solid #d3bd8c;color:var(--orange);padding:5px 8px;border-radius:7px;font-family:'Bebas Neue',sans-serif;font-size:1rem;text-align:center;outline:none;">
-                    <button onclick="saveAdminRating(${p.id})"
-                        style="background:rgba(255,140,0,.15);border:1px solid var(--orange);color:var(--orange);padding:5px 12px;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer;">
-                        💾 Setează
-                    </button>
-                    ${p.adminRating!=null?`<button onclick="clearAdminRating(${p.id})"
-                        style="background:none;border:1px solid #dcc89a;color:#7d6849;padding:5px 10px;border-radius:7px;font-size:.75rem;cursor:pointer;">
-                        ✕ Șterge
-                    </button>`:''}
-                    ${p.adminRating!=null?`<span style="font-size:.68rem;color:var(--orange);">Activ: ${p.adminRating.toFixed(1)}</span>`:''}
-                </div>`;
-        } else {
-            arPanel.style.display = 'none';
-        }
-    }
-
-    // ── Admin: Status Viteză (6 trepte) ─────────────────────────────
-    const spPanel = document.getElementById('adminSpeedPanel');
-    if(spPanel){
-        if(admin){
-            spPanel.style.display = 'block';
-            spPanel.innerHTML = `
-                <div style="background:#fffaf0;border:1px solid #e3d3ac;border-radius:10px;padding:10px 14px;margin-bottom:10px;">
-                    <div style="font-size:.7rem;color:#7d6849;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">💨 Status Viteză</div>
-                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                        ${SPEED_TIERS.map(t=>`<button onclick="setPlayerSpeed(${p.id},'${t.key}')"
-                            style="padding:5px 10px;border-radius:7px;font-size:.75rem;font-weight:700;cursor:pointer;
-                            background:${p.speedStatus===t.key?t.color+'33':'#fdf3df'};
-                            border:1px solid ${p.speedStatus===t.key?t.color:'#d3bd8c'};
-                            color:${p.speedStatus===t.key?t.color:'#7d6849'};">${t.emoji} ${t.label}</button>`).join('')}
-                        ${p.speedStatus?`<button onclick="setPlayerSpeed(${p.id},null)"
-                            style="background:none;border:1px solid #dcc89a;color:#7d6849;padding:5px 10px;border-radius:7px;font-size:.75rem;cursor:pointer;">✕ Șterge</button>`:''}
-                    </div>
-                </div>`;
-        } else {
-            spPanel.style.display = 'none';
-        }
-    }
-
-    // ── Formula info line ─────────────────────────────────────────
-    const _card = eaGetPlayerCard(p);
-    const formulaHtml = _card.isGk
-        ? `<strong>OVR Portar</strong>: DIV/HAN/REF/POS (plin) + KIC×0.6 + SPD×0.4, medie ponderată`
-        : `<strong>OVR (${_card.group})</strong>: ${EA_ATTR_KEYS.map(k=>`${k}×${Math.round((EA_POSITION_WEIGHTS[_card.group]||EA_POSITION_WEIGHTS.MID)[k]*100)}%`).join(' + ')}`;
-    document.getElementById('algoInfo').innerHTML = formulaHtml;
-
-    // ── Tag activation grid — statusuri setate manual de admin ────
-    const adminSet = new Set((p.adminTags||[]).map(String));
-    const catsWithTags = {};
-    tagsConfig.forEach(tag=>{
-        const tid = String(tag.id);
-        const isAdminSet = adminSet.has(tid);
-        if(!admin && !isAdminSet) return;
-        const cat = tag.category||'other';
-        if(!catsWithTags[cat]) catsWithTags[cat]=[];
-        catsWithTags[cat].push({tag,tid,isAdminSet});
-    });
-
-    let gridHtml = '';
-    if(Object.keys(catsWithTags).length === 0){
-        gridHtml = admin
-            ? '<div style="color:#6b5840;font-size:.8rem;padding:12px 0;text-align:center;">Tag-urile nu sunt configurate.</div>'
-            : '<div style="color:#6b5840;font-size:.8rem;padding:12px 0;text-align:center;">Niciun status setat.</div>';
-    } else {
-        Object.entries(catsWithTags).forEach(([cat,items])=>{
-            const catLabel = CAT_LABELS_CONFIG[cat]||cat;
-            gridHtml += `<div style="font-size:.6rem;color:#6b5840;text-transform:uppercase;letter-spacing:1px;margin:10px 0 5px;">${catLabel}</div>`;
-            items.forEach(({tag,tid,isAdminSet})=>{
-                const cls = tag.type==='pos'?'tag-pos':tag.type==='neg'?'tag-neg':'tag-neu';
-                // Impact EXACT al acestui tag pe Base OVR — izolat de restul
-                // (vezi eaComputeTagImpact în smart-rating.js). Același număr
-                // indiferent dacă tag-ul e activ acum sau nu — arată "cât ai
-                // câștiga/pierde de la EL, separat de tot restul".
-                const impact = eaComputeTagImpact(p, tid);
-                const impactBadge = impact.delta !== 0
-                    ? `<span style="font-size:.62rem;font-weight:800;margin-left:4px;color:${impact.delta>0?'#1b7a43':'#b71c1c'};">${impact.delta>0?'+':''}${impact.delta} OVR</span>`
-                    : `<span style="font-size:.6rem;color:#9c7a4a;margin-left:4px;">±0</span>`;
-                const toggleBtn = admin ? `<button class="tag-toggle-btn"
-                    style="background:${isAdminSet?'rgba(255,140,0,.15)':'rgba(61,90,254,.08)'};
-                    border:1px solid ${isAdminSet?'var(--orange)':'#d3bd8c'};
-                    color:${isAdminSet?'var(--orange)':'#7d6849'};"
-                    onclick="adminToggleTag(${p.id},'${tid}')">
-                    ${isAdminSet?'👑 Dezact.':'+ Activ.'}
-                </button>` : '';
-                gridHtml += `<div class="tag-act-row">
-                    <div class="tag-act-top">
-                        <span class="ptag ${cls}">${tag.emoji} ${tag.label}</span>
-                        ${impactBadge}
-                        <span class="tag-act-status">${isAdminSet?'👑':'○'}</span>
-                        ${toggleBtn}
-                    </div>
-                </div>`;
-            });
-        });
-    }
-
-    // ── Pas-cu-pas explicat ─────────────────────────────────────────
-    // O SINGURĂ sursă de adevăr: vine direct din eaGetPlayerCard(p),
-    // aceeași funcție care produce getSmartRating(p) — nu se mai poate
-    // desincroniza ce se explică aici de ce se calculează efectiv.
-    const col = v => v > 0 ? '#1b7a43' : v < 0 ? '#b71c1c' : '#666';
-    const fmt = v => (v>0?'+':'')+v;
-
-    const attrLabels = _card.isGk ? GK_ATTR_KEYS : EA_ATTR_KEYS;
-    const attrStepsHtml = attrLabels.map(k => {
-        const manual = _card.attrs._manual?.[k];
-        const bonus  = _card.attrs._bonus?.[k]||0;
-        const bonusStr = bonus!==0 ? ` <span style="font-size:.62rem;color:${bonus>0?'#1b7a43':'#b71c1c'};">(${manual}${bonus>0?'+':''}${bonus} tag)</span>` : '';
-        return `<div style="display:flex;justify-content:space-between;align-items:baseline;padding:2px 0;">
-        <span style="font-size:.75rem;color:#7d6849;">${k}</span>
-        <span><span style="font-family:'Bebas Neue',sans-serif;font-size:.95rem;color:${eaAttrColor(_card.attrs[k])};">${_card.attrs[k]}</span>${bonusStr}</span>
-       </div>`;
-    }).join('');
-
-    const formStepsHtml = _card.formSignals.length
-        ? _card.formSignals.map(s => `<div style="display:flex;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px solid #f5e9d4;">
-            <span style="font-size:.78rem;color:#7d6849;">${s.icon} ${s.label}</span>
-            <div style="display:flex;align-items:center;gap:8px;">
-                <span style="font-size:.65rem;color:#6b5840;max-width:140px;text-align:right;">${s.note}</span>
-                <span style="font-family:'Bebas Neue',sans-serif;font-size:.95rem;min-width:32px;text-align:right;color:${col(s.delta)};">${fmt(s.delta)}</span>
-            </div>
-           </div>`).join('')
-        : `<div style="font-size:.72rem;color:#7d6849;padding:4px 0;">Fără semnale de formă active momentan (fie prea puține meciuri recente, fie contribuțiile individuale sunt prea mici ca să treacă de plafoanele setate în Algoritm).</div>`;
-
-    // Weak attr warning (rating comunitar vechi, dacă mai există voturi istorice)
-    const n=p.ratings.length||1;
-    const vit=p.ratings.reduce((s,r)=>s+(r.viteza||5),0)/n;
-    const teh=p.ratings.reduce((s,r)=>s+(r.tehnica||5),0)/n;
-    const str=p.ratings.reduce((s,r)=>s+(r.strategie||5),0)/n;
-    const apr=p.ratings.reduce((s,r)=>s+(r.aparare||5),0)/n;
-    const weak=[vit<2.5&&'Viteză',teh<2.5&&'Tehnică',str<2.5&&'Strategie',apr<2.5&&'Apărare'].filter(Boolean);
-    const weakWarn = weak.length ? `<div style="margin-top:6px;padding:6px 10px;background:rgba(229,57,53,.08);border:1px solid rgba(229,57,53,.2);border-radius:7px;font-size:.72rem;color:#b71c1c;">⚠️ ${weak.join(', ')} sub 2.5/10 din voturile vechi</div>` : '';
-
-    document.getElementById('algoBreakdown').innerHTML =
-        `<div style="background:#f3e6cf;border-radius:10px;padding:12px;margin-bottom:8px;">
-            <div style="font-size:.6rem;color:#6b5840;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">📐 Base OVR (${_card.baseOVR}) — atribute (manual + bonus tag-uri)</div>
-            ${attrStepsHtml}
-            ${!_card.isGk?`<div style="font-size:.65rem;color:#6b5840;margin-top:6px;">Weak Foot ${'★'.repeat(_card.weakFoot)}${'☆'.repeat(5-_card.weakFoot)} · Skill Moves ${'★'.repeat(_card.skillMoves)}${'☆'.repeat(5-_card.skillMoves)}</div>`:''}
-            <div style="font-size:.6rem;color:#6b5840;text-transform:uppercase;letter-spacing:1px;margin:10px 0 6px;border-top:1px dashed #d3bd8c;padding-top:8px;">📈 Form Rating (${_card.formDelta>=0?'+':''}${_card.formDelta})</div>
-            ${formStepsHtml}
-            ${weakWarn}
-            <div style="margin-top:8px;padding-top:8px;border-top:1px solid #e3d3ac;display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:.72rem;color:#7d6849;">OVR final (1–99)</span>
-                <span style="font-family:'Bebas Neue',sans-serif;font-size:1.6rem;color:${_card.currentOVR>=80?'#1b7a43':_card.currentOVR>=65?'#8a6800':_card.currentOVR>=50?'#9c4f00':'#e57373'};">${_card.currentOVR}</span>
-            </div>
-        </div>
-        <div class="algo-title" style="margin-top:8px;margin-bottom:4px;">🏷️ Statusuri</div>` +
-        gridHtml;
+    const root=document.getElementById('arenaPlayerEditor');if(!root)return;
+    if(arenaPlayerEditor?.dirty()&&!arenaPlayerEditor.busy())return;
+    arenaPlayerEditor=ArenaPlayerEditor.mount(root,p,{admin:isAdmin(),onPreview:rating=>{const el=document.getElementById('modalRatingBig');if(el)el.textContent=rating;},onError:e=>showToast('⚠️ '+e.message),onSave:async draft=>{
+        if(!isAdmin())throw Error('Doar administratorul poate edita jucătorii.');
+        const oldName=p.name; const data=await ArenaPlayerEditor.persist(sb,p,draft);if(!data)return;
+        Object.assign(p,{name:data.name,nameAliases:data.name_aliases||p.nameAliases,manualAttrs:data.manual_attrs,positionPrimary:data.position_primary,positionSecondary:data.position_secondary,role:data.role,preferredDays:normalizePreferredDays(data.preferred_days)});
+        if(data.name!==oldName){
+            if(pushPlayerName===oldName || String(localStorage.getItem('pushPlayerId'))===String(p.id)){pushPlayerName=data.name;localStorage.setItem('pushPlayerName',data.name);localStorage.setItem('pushPlayerId',String(p.id));}
+            arenaPlayerEditor=null;document.getElementById('modalOverlay').style.display='none';await loadAll();
+        }else{arenaPlayerEditor=null;document.getElementById('modalOverlay').style.display='none';render();snapshotPlayerRatings();}
+        showToast('✓ Profil salvat · '+data.name);openModal(p.id);
+    }});
 }
-
 // ── Sumar rapid — o privire, fără să dai click prin taburi ────────
 // Goluri primite de ECHIPĂ cât timp a jucat X — spre deosebire de statul manual
 // "goluri primite" (introdus de admin, de obicei doar pentru portar), ăsta se
@@ -4703,7 +4491,7 @@ function resetCatInputs(){
     buildSubCatPickers();
 }
 function handleOverlayClick(e){if(e.target===document.getElementById('modalOverlay'))closeModal();}
-function closeModal(){document.getElementById('modalOverlay').style.display='none';}
+function closeModal(){if(arenaPlayerEditor?.busy())return;if(arenaPlayerEditor?.dirty()&&!confirm('Renunți la modificările nesalvate?'))return;arenaPlayerEditor=null;document.getElementById('modalOverlay').style.display='none';}
 
 async function submitRating(){
     const selVal=document.getElementById('raterSelect').value;
@@ -5954,29 +5742,17 @@ function refinePositionBalance(oArr, gArr, getRating) {
 // ── Unified balancing: preview only until explicit application ──
 let arenaBalanceDraft=null;
 function arenaBalanceSlots(){return ['orange','green','bench','white'].slice(0,teamFormat);}
-function arenaBalanceOptions(){return {weights:{...arenaBalanceWeights},rivalry:!!document.getElementById('rivalryModeToggle')?.checked};}
+function arenaBalanceOptions(){return {weights:{...arenaBalanceWeights}};}
 function arenaBalancePlayers(){
     const nm=db.nextMatch||{};
     const confirmed=new Set((nm.confirmedIds||[]).map(String));
     const absent=new Set((nm.absentIds||[]).map(String));
     return db.players.filter(p=>!absent.has(String(p.id))&&(confirmed.size||nm.date?confirmed.has(String(p.id)):arenaBalanceSlots().includes(p.status)||p.status==='bench'));
 }
-function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,teamFormat,arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.adminTags,p.adminRating,p.positionPrimary,p.positionSecondary,p.games,p.wins]),db.history.length,arenaBalanceOptions()]);}
+function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,teamFormat,arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role]),arenaBalanceOptions()]);}
 function arenaBalanceSnapshot(){
-    const players=db.players.map(p=>({id:p.id,name:p.name,group:getPlayerPrimaryGroup(p),rating:getSmartRating(p,{teammates:[]}),attrs:eaComputeOutfieldAttributes(p),status:p.status}));
-    const map=new Map();db.players.forEach(p=>[p.name,...(p.nameAliases||[])].forEach(n=>{if(!map.has(n))map.set(n,p.id);else if(String(map.get(n))!==String(p.id))map.set(n,null);}));
-    const pairs=Object.create(null);
-    function pair(a,b){const k=ArenaBalance.key(a,b);return pairs[k]||(pairs[k]={games:0,points:0,against:0,aWins:0,bWins:0});}
-    db.history.forEach(h=>{
-        const seen=new Set(), teams=[h.orangePlayers||[],h.greenPlayers||[],h.blackPlayers||[]].map(t=>t.map(n=>map.get(n)).filter(id=>id!=null&&!seen.has(String(id))&&seen.add(String(id))));
-        const winner=String(h.winner||'').toLowerCase().trim();
-        const win=/portocaliu|orange/.test(winner)?0:/verde|green/.test(winner)?1:/negru|black/.test(winner)?2:-1;
-        const draw=['egal','draw','egalitate'].includes(winner);if(win<0&&!draw)return;
-        teams.forEach((t,i)=>{for(let a=0;a<t.length;a++)for(let b=a+1;b<t.length;b++){const q=pair(t[a],t[b]);q.games++;q.points+=draw ? 0.5 : win===i ? 1 : 0;}});
-        for(let i=0;i<teams.length;i++)for(let j=i+1;j<teams.length;j++)for(const a of teams[i])for(const b of teams[j]){if(!draw&&win!==i&&win!==j)continue;const q=pair(a,b);q.against++;if(!draw){const first=String(a)<String(b)?i:j;if(win===first)q.aWins++;else q.bWins++;}}
-    });
-    Object.values(pairs).forEach(q=>{q.chem=(q.points+2)/(q.games+4);q.rival=q.against>=4&&Math.max(q.aWins,q.bWins)/q.against>=.7;});
-    return {players,pairs};
+    const players=db.players.map(p=>{const card=eaGetPlayerCard(p);return {id:p.id,name:p.name,group:getPlayerPrimaryGroup(p),rating:card.currentOVR,attrs:card.attrs,status:p.status};});
+    return {players,pairs:{}};
 }
 function arenaBalanceCurrent(snap=arenaBalanceSnapshot()){return arenaBalanceSlots().map(k=>snap.players.filter(p=>p.status===k));}
 function arenaBalanceLabel(q){return q.empty?'Echipe incomplete':q.score>=85?'Foarte echilibrate':q.score>=70?'Echilibrate':q.score>=50?'Pot fi îmbunătățite':'Dezechilibrate';}
@@ -5984,7 +5760,7 @@ function arenaBalanceText(q){return `Δ OVR ${q.ratingGap.toFixed(1)} · ${q.sta
 function arenaBalanceDetails(el,teams,q,showNames=false){
     el.replaceChildren();const info=document.createElement('div');info.className='ab-detail-summary';info.textContent=`${arenaBalanceLabel(q)} · ${q.score}/100`;el.append(info);
     const table=document.createElement('div');table.className='ab-team-grid';teams.forEach((t,i)=>{const a=q.stats[i],k=arenaBalanceSlots()[i],box=document.createElement('div');box.className='ab-team';const head=document.createElement('strong');head.textContent=teamNames[k]||k;const sub=document.createElement('span');sub.textContent=`${a.n} juc. · OVR ${a.n?a.ovr.toFixed(1):'—'}`;const roles=document.createElement('small');roles.textContent=`GK ${a.roles.GK} · DEF ${a.roles.DEF} · MID ${a.roles.MID} · FWD ${a.roles.FWD}`;box.append(head,sub,roles);if(showNames){const list=document.createElement('ul');t.forEach(p=>{const li=document.createElement('li');li.textContent=`${p.name} · ${p.rating}${p.group==='GK'?' · GK':''}`;list.append(li);});box.append(list);}table.append(box);});el.append(table);
-    const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Perechi cu chimie slabă (min. 4 meciuri): ${q.bad}`,`Rivali în aceeași echipă: ${q.rivals}`];if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
+    const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Decalaj atribute portari: ${q.keeperGap.toFixed(1)}`];if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
 }
 function askFormatThenBalance(mode){return doBalance(mode);}
 function doBalance(mode='smart'){
