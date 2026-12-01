@@ -2098,6 +2098,7 @@ function buildRoundsTimelineHtml(h){
             </div>
             <div style="margin-top:3px;">${goalsHtml}</div>
             ${csHtml}
+            ${(r.fixed_keepers||[]).map(k=>{const p=db.players.find(x=>String(x.id)===String(k.player_id));return `<div style="font-size:.68rem;color:#79d8ad;margin-top:3px">🧤 ${escapeHtml(p?.name||k.player_name||'Portar')} · ${escapeHtml(({teamA:'Portocaliu',teamB:'Verde',teamC:'Negru'})[k.team_id]||'—')} · ${Number(k.conceded)||0} încasate</div>`;}).join('')}
             ${rosterBtnHtml}
             ${rosterHtml}
         </div>`;
@@ -3749,6 +3750,7 @@ function computePlayerScopeStats(p, hist){
     return st;
 }
 
+function arenaFixedGKProfile(p,hist){const a=[];for(const h of hist)for(const r of h.roundsDetail||[])for(const k of r.fixed_keepers||[])if(String(k.player_id)===String(p.id))a.push(k);if(!a.length)return '';const count=x=>a.filter(k=>k.result===x).length;const sec=a.reduce((s,k)=>s+(Number(k.seconds)||0),0),gc=a.reduce((s,k)=>s+(Number(k.conceded)||0),0);return `<div class="stats-section" style="margin-bottom:12px"><h3>🧤 Portar fix · ture</h3><div class="pp-grid"><div class="pp-stat"><div class="pp-stat-val">${a.length}</div><div class="pp-stat-lbl">Ture jucate</div></div><div class="pp-stat"><div class="pp-stat-val">${count('W')}/${count('D')}/${count('L')}</div><div class="pp-stat-lbl">V / E / Î</div></div><div class="pp-stat"><div class="pp-stat-val">${gc}</div><div class="pp-stat-lbl">Goluri încasate</div></div><div class="pp-stat"><div class="pp-stat-val">${Math.round(sec/60)}</div><div class="pp-stat-lbl">Minute</div></div></div><p style="font-size:.72rem;color:var(--ink-dim)">Statistici pe ture, separate de rezultatele perechilor de echipe.</p></div>`;}
 function renderPlayerProfile(name){
     const wrap = document.getElementById('playerProfileWrap');
     const p = resolveRosterPlayer(name);
@@ -3779,6 +3781,7 @@ function renderPlayerProfile(name){
     }
 
     const scopeHist = ppScopeHistory();
+    const fixedGKStats=arenaFixedGKProfile(p,scopeHist);
     const sc = computePlayerScopeStats(p, scopeHist);
     const wr = sc.games>0 ? Math.round((sc.wins/sc.games)*100) : 0;
     const assists = sc.assists;
@@ -4011,7 +4014,7 @@ function renderPlayerProfile(name){
 
         ${scopeRowHtml}
 
-        ${ppActiveTab==='overview' ? overviewHtml : chemistryHtml}
+        ${ppActiveTab==='overview' ? fixedGKStats+overviewHtml : chemistryHtml}
     `;
 }
 
@@ -5329,6 +5332,7 @@ function getMatchParticipants(h){
     const names = new Set();
     rows.forEach(row => {
         [...(row.orangePlayers||[]), ...(row.greenPlayers||[]), ...(row.blackPlayers||[])].forEach(n=>names.add(n));
+        for(const r of row.roundsDetail||[])for(const k of r.fixed_keepers||[]){const p=db.players.find(x=>String(x.id)===String(k.player_id));if(p)names.add(p.name);}
     });
     return [...names].map(name => db.players.find(p=>p.name===name)).filter(Boolean);
 }

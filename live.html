@@ -484,6 +484,7 @@ body.has-bottom-bar{padding-bottom:80px;}
     .timer-bar{padding:3px 10px;}
     .score-wrap{padding:3px 12px 0;}
 }
+.fixed-gk-tag{font-size:.61rem;color:#146653;background:#dcefe6;border-radius:4px;padding:1px 3px;white-space:nowrap;}
 </style>
 <link rel="stylesheet" href="live-v7.css?v=20261130g">
 <style>
@@ -642,7 +643,7 @@ body.has-bottom-bar{padding-bottom:80px;}
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="live-v7.js?v=20261130h"></script>
+<script src="live-v7.js?v=20261130i"></script>
 <script>
 const SB_URL = 'https://lfnumwbjikiyngdxsgrk.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxmbnVtd2JqaWtpeW5nZHhzZ3JrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDQ1MzEsImV4cCI6MjA5MDA4MDUzMX0.BrrmEHnOwa66hDqN-GhYCyqHqOqTAV7dswjcOVxx-wc';
@@ -1136,7 +1137,8 @@ async function patchState(patch) {
 // status-ul din roster, deci tot restul codului merge neschimbat.
 function buildRoster() {
     const r = { orange: [], green: [], bench: [] };
-    players.forEach(p => { if (!p._temp && r[p.status]) r[p.status].push(p.id); });
+    if(v7FixedGK())r.fixed_keepers={...liveState.roster.fixed_keepers};
+    players.forEach(p => { const slot=v7FixedGKSlot(p.id)||p.status;if (!p._temp && Array.isArray(r[slot])) r[slot].push(p.id); });
     return r;
 }
 function applyRoster() {
@@ -1144,10 +1146,11 @@ function applyRoster() {
     if (!r) { if (SLOT === 2) players.forEach(p => { if (!p._temp) p.status = 'active'; }); return; }
     players.forEach(p => {
         if (p._temp) return;
-        p.status = ['orange','green','bench'].find(k => (r[k] || []).includes(p.id)) || 'active';
+        p.status = v7FixedGKSlot(p.id)||['orange','green','bench'].find(k => (r[k] || []).some(id=>String(id)===String(p.id))) || 'active';
     });
 }
 async function persistStatuses(ops) {
+    ops=ops.map(op=>({...op,status:v7FixedGKSlot(op.id)||op.status}));
     ops.forEach(({ id, status }) => { const p = players.find(x => x.id == id); if (p) p.status = status; });
     await patchState({ roster: buildRoster() });
     // tabla din dashboard (players.status) urmează meciul live doar dacă e meciul afișat pe ea
@@ -1518,6 +1521,7 @@ async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penalty
         penalty_shots:  reason === 'penalty' ? (penaltyShots || []) : null,
     };
 
+    if(v7FixedGK())roundData.fixed_keepers=v7FixedGKRound(roundData);
     let data = null;
     try {
         data = await withRetry(async () => {
@@ -1540,8 +1544,8 @@ async function doRotation(loserColor, reason, penaltyWinnerId = null, penaltySho
     if (isSaving) return;
     isSaving = true;
 
-    const bench  = players.filter(p => p.status === 'bench');
-    const losers = players.filter(p => p.status === loserColor);
+    const bench  = players.filter(p => p.status === 'bench'&&!v7FixedGKSlot(p.id));
+    const losers = players.filter(p => p.status === loserColor&&!v7FixedGKSlot(p.id));
     if (!bench.length || !losers.length) { isSaving = false; return; }
 
     try {
@@ -1650,7 +1654,7 @@ async function undoRotation(snap) {
         if (snap.goals.length) {
             const rows = snap.goals.map(g => ({
                 id: String(g.id).startsWith('tmp_') ? undefined : g.id,
-                slot: SLOT, player_name: g.player_name, team: g.team, minute: g.minute, created_at: g.created_at,
+                slot: SLOT, player_name: g.player_name, team: g.team, minute: g.minute, created_at: g.created_at, assist_name:g.assist_name||null,identity_player_id:g.identity_player_id||v7PlayerRef(g.player_name),identity_assist_id:g.identity_assist_id||v7PlayerRef(g.assist_name),client_id:g.client_id||g.cid||null,
             }));
             await sb.from('live_goals').insert(rows);
         }
@@ -1704,8 +1708,9 @@ function render() {
     applyTeamColors(); // set --o, --g CSS vars from team configs
     const st   = liveState;
     const mode = st.three_team_mode;
-    const orange = players.filter(p => p.status === 'orange');
-    const green  = players.filter(p => p.status === 'green');
+    const firstGK=(a,b)=>Number(!!v7FixedGKSlot(b.id))-Number(!!v7FixedGKSlot(a.id));
+    const orange = players.filter(p => p.status === 'orange').sort(firstGK);
+    const green  = players.filter(p => p.status === 'green').sort(firstGK);
     const realGoals = goals.slice();
 
     const oTid = mode ? getTeamIdByColor('orange') : null;
@@ -1763,7 +1768,7 @@ function render() {
 
     // 3-team mode indicator (acum în meniul de setări)
     const amThreeVal = document.getElementById('amThreeVal');
-    if (amThreeVal) amThreeVal.textContent = mode ? '3 echipe' : '2 echipe';
+    if (amThreeVal) amThreeVal.textContent = v7FixedGK()?'3 echipe · 2 portari ficși':mode ? '3 echipe' : '2 echipe';
 
     // Teams grid
     const wrap = document.getElementById('teamsWrap');
@@ -1800,7 +1805,7 @@ function render() {
             const removeTempBtn = isTemp ? `<button onclick="removeTempPlayer('${p.id}')" style="background:none;border:none;color:#6b5840;font-size:.7rem;cursor:pointer;padding:0 4px;flex-shrink:0;" title="Elimină jucător temporar">✕</button>` : '';
             const plusDisabled = matchStarted ? '' : 'disabled style="opacity:.3;pointer-events:none;" title="Apasă ▶ Start Meci mai întâi"';
             return '<div class="pr">'
-                + `<div class="pr-name" style="${isTemp?'color:#8a6307;':''}" title="${v7Escape(p.name)}">${v7Escape(displayName)}${tempBadge}${astBadge}</div>`
+                + `<div class="pr-name" style="${isTemp?'color:#8a6307;':''}" title="${v7Escape(p.name)}">${v7Escape(displayName)}${v7FixedGKSlot(p.id)?'<span class="fixed-gk-tag" title="Portar fix la această poartă"> 🧤 FIX</span>':''}${tempBadge}${astBadge}</div>`
                 + removeTempBtn
                 + '<div class="pr-cnt'+(cnt?' has':'')+'">'+( cnt||'·' )+'</div>'
                 + `<button class="pr-plus" ${plusDisabled} onclick="v7GoalById('${String(p.id).replace(/[^a-zA-Z0-9_-]/g,'')}','${team}')">+</button>`
@@ -1892,7 +1897,7 @@ function render() {
 
     // Swap teams / Transfer — acum ca intrări în meniul de setări
     const swapBtn = document.getElementById('amSwapTeams');
-    if (swapBtn) swapBtn.style.display = isLiveAdmin ? 'block' : 'none';
+    if (swapBtn) swapBtn.style.display = isLiveAdmin&&!v7FixedGK() ? 'block' : 'none';
     const amTransfer = document.getElementById('amTransfer');
     if (amTransfer) amTransfer.style.display = isLiveAdmin ? 'block' : 'none';
     const tbw = document.getElementById('transferBtnWrap');
@@ -2315,8 +2320,9 @@ function buildPairs(allRounds) {
         }
 
         // Jucători: orange = echipa care era în slotul 'orange', green = slotul 'green'
-        const orangePl = r.orange_players || [];
-        const greenPl  = r.green_players  || [];
+        const fixedNames=new Set((r.fixed_keepers||[]).map(k=>k.player_name));
+        const orangePl = (r.orange_players || []).filter(n=>!fixedNames.has(n)&&!v7IsFixedGKName(n));
+        const greenPl  = (r.green_players  || []).filter(n=>!fixedNames.has(n)&&!v7IsFixedGKName(n));
         if (isStrictA) {
             // r.team_a_id === pair.team_a_id → orange slot = echipa A, green slot = echipa B
             orangePl.forEach(n => pair.a_players.add(n));
@@ -2348,7 +2354,7 @@ function buildPairs(allRounds) {
                 let canonTeam;
                 if (s.team === 'orange') canonTeam = isStrictA ? 'a' : 'b';
                 else canonTeam = isStrictA ? 'b' : 'a';
-                pair.all_penalty_goals.push({ player_name: s.player_name, team: s.team, canon_team: canonTeam });
+                pair.all_penalty_goals.push({ player_name: s.player_name, identity_player_id:s.identity_player_id||r.fixed_keepers?.find(k=>k.player_name===s.player_name)?.player_id||v7PlayerRef(s.player_name), team: s.team, canon_team: canonTeam });
             });
         }
 
@@ -2499,6 +2505,7 @@ function openFinalize() {
             loser_team_id: curLoserTeamId,
         });
     }
+    if(v7FixedGK()&&allRounds.at(-1)?.id==='__current__')allRounds.at(-1).fixed_keepers=v7FixedGKRound(allRounds.at(-1));
     if (mode) {
         editPairs  = buildPairs(allRounds);
         editRounds = allRounds; // keep for reference
@@ -2634,7 +2641,7 @@ function renderFinalize3Team() {
                 <span style="color:#7d6849;flex:1;">${rA}-${rB}${penStr}</span>
                 <span style="color:${winCol};font-weight:700;min-width:62px;">${icon} ${label}</span>
                 <span style="color:#7d6849;min-width:42px;text-align:right;">⏲ ${durStr}</span>
-            </div>`;
+            </div>${r.fixed_keepers?.length?'<div style="font-size:.66rem;color:#146653">🧤 '+r.fixed_keepers.map(k=>v7Escape(k.player_name)+' · '+v7Escape(getTeamNameById(k.team_id))).join(' / ')+'</div>':''}`;
         }).join('');
 
         return `<div style="background:#fffaf0;border-radius:10px;border:1px solid ${winA||winB?'#d3bd8c':'#e3d3ac'};padding:10px 12px;margin-bottom:10px;">
@@ -2822,7 +2829,7 @@ function closeTransfer() {
     document.getElementById('transferOverlay').classList.remove('show');
 }
 function renderTransferBody() {
-    const all = players.filter(p => ['orange','green','bench'].includes(p.status));
+    const all = players.filter(p => ['orange','green','bench'].includes(p.status)&&!v7FixedGKSlot(p.id));
     const slots = ['orange','green','bench'];
     const slotLabel = s => getTeamName(s);
     const slotHex   = s => getTeamHex(s);
@@ -2875,7 +2882,7 @@ async function confirmTransfer() {
     if (!v7Guard() || v7Draft) return;
     if (!_transferPlayer || !_transferTarget) return;
     const p = players.find(x=>x.id===_transferPlayer);
-    if (!p) return;
+    if (!p||v7FixedGKSlot(p.id)) return;
     players = players.map(x=>x.id===_transferPlayer ? {...x,status:_transferTarget} : x);
     render();
     closeTransfer();
@@ -2916,6 +2923,7 @@ function closeTeamSwapMenu() {
     document.getElementById('teamSwapOverlay').classList.remove('show');
 }
 async function doIdentitySwap(slotA, slotB) {
+    if(v7FixedGK())return showToast('Identitățile nu se schimbă manual în modul portari ficși. Folosește rotația normală.');
     if (!v7Guard() || v7Draft) return;
     closeTeamSwapMenu();
     if (isSaving) return;

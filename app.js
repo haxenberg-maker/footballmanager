@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261130g';
+const APP_VERSION = '20261130i';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -1503,11 +1503,12 @@ function showConfirm(icon,title,msg,yesLabel,yesBg,cb){
 function closeConfirm(){document.getElementById('confirmOverlay').style.display='none';}
 
 function render(){
+    arenaFixedGKRender();
     ['orange','green','bench','white','active'].forEach(t=>{
         const el = document.getElementById(`list-${t}`);
         if(el) el.innerHTML='';
     });
-    const sorted=[...db.players].sort((a,b)=>getSmartRating(b)-getSmartRating(a));
+    const sorted=db.players.filter(p=>!arenaIsFixedGK(p.id)).sort((a,b)=>getSmartRating(b)-getSmartRating(a));
     const byTeam={orange:[],green:[],bench:[],white:[],active:[]};
     sorted.forEach(p=>{
         const s = p.status;
@@ -1658,8 +1659,8 @@ function analyzeTeamBalance(teamPlayers){
 }
 
 function updateTeamStats(){
-    const oPlayers = db.players.filter(p=>p.status==='orange');
-    const gPlayers = db.players.filter(p=>p.status==='green');
+    const oPlayers = db.players.filter(p=>!arenaIsFixedGK(p.id)&&p.status==='orange');
+    const gPlayers = db.players.filter(p=>!arenaIsFixedGK(p.id)&&p.status==='green');
 
     ['orange','green'].forEach(team=>{
         const pl = team==='orange' ? oPlayers : gPlayers;
@@ -1670,11 +1671,11 @@ function updateTeamStats(){
         document.getElementById(`count-${team}`).textContent=`${n} jucători`;
         document.getElementById(`bar-${team}`).style.width=(n?Math.min((tot/n)/99*100,100):0)+'%';
     });
-    const bPlayers = db.players.filter(p=>p.status==='bench');
+    const bPlayers = db.players.filter(p=>!arenaIsFixedGK(p.id)&&p.status==='bench');
     document.getElementById('count-bench').textContent=`${bPlayers.length} jucători`;
-    document.getElementById('count-active').textContent=`${db.players.filter(p=>p.status==='active').length} jucători`;
+    document.getElementById('count-active').textContent=`${db.players.filter(p=>!arenaIsFixedGK(p.id)&&p.status==='active').length} jucători`;
     // Echipa 4 (Alb) — vizibilă doar la teamFormat===4, urmează exact pattern-ul de la bench (echipa 3)
-    const wPlayers = db.players.filter(p=>p.status==='white');
+    const wPlayers = db.players.filter(p=>!arenaIsFixedGK(p.id)&&p.status==='white');
     const countWhiteEl = document.getElementById('count-white');
     if(countWhiteEl) countWhiteEl.textContent = `${wPlayers.length} jucători`;
     if(teamFormat===4 && wPlayers.length > 0){
@@ -2718,6 +2719,13 @@ async function nukeAll(){
 
 function copyTeams(){
     document.getElementById('balancePopup').classList.remove('show');
+    if(arenaFixedGKOn()){
+        if(!arenaFixedGKValidate())return;
+        const c=arenaFixedGKConfig(),lines=['⚽ 3 echipe · 2 portari ficși'];
+        for(const [i,k] of ['orange','green'].entries())lines.push('🧤 Poarta '+(i+1)+': '+db.players.find(p=>String(p.id)===c[k])?.name);
+        for(const k of ['orange','green','bench'])lines.push('',teamNames[k]||k,...db.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id)).map(p=>'• '+p.name));
+        navigator.clipboard?.writeText(lines.join('\n')).then(()=>showToast('Echipe și portari copiați.')).catch(()=>showToast('Eroare clipboard.'));return;
+    }
 
     const oP = db.players.filter(p=>p.status==='orange');
     const gP = db.players.filter(p=>p.status==='green');
@@ -2783,6 +2791,7 @@ async function adminDrop(e){
     if(window._isLive){showToast("⚠️ Meciul e live — echipele sunt blocate!");return;}
     e.preventDefault();
     const id=e.dataTransfer.getData("text");
+    if(arenaIsFixedGK(id))return;
     let target=e.target;
     while(target && !target.id.startsWith('col-')) target=target.parentElement;
     if(target){
@@ -5270,7 +5279,7 @@ function arenaTeamKeys(){return ['orange','green','bench',...(teamFormat===4?['w
 function arenaRenderTeamNav(){
     const el=document.getElementById('arenaTeamNav'); if(!el)return;
     const keys=arenaTeamKeys();if(arenaTeamFilter!=='all'&&!keys.includes(arenaTeamFilter))arenaTeamFilter='all';
-    el.replaceChildren(); ['all',...keys].forEach(k=>{const b=document.createElement('button');b.type='button';b.textContent=k==='all'?'Toate':arenaTeamLabel(k)+' · '+db.players.filter(p=>p.status===k).length;b.setAttribute('aria-pressed',String(arenaTeamFilter===k));b.onclick=()=>{arenaTeamFilter=k;arenaRenderTeamNav();};el.append(b);});
+    el.replaceChildren(); ['all',...keys].forEach(k=>{const b=document.createElement('button');b.type='button';b.textContent=k==='all'?'Toate':arenaTeamLabel(k)+' · '+db.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id)).length;b.setAttribute('aria-pressed',String(arenaTeamFilter===k));b.onclick=()=>{arenaTeamFilter=k;arenaRenderTeamNav();};el.append(b);});
     ['orange','green','bench','white','active'].forEach(k=>{const col=document.getElementById('col-'+k);if(col){col.style.display=keys.includes(k)?'flex':'none';col.classList.toggle('arena-filtered-out',arenaTeamFilter!=='all'&&arenaTeamFilter!==k);}});
     document.getElementById('dashGrid')?.classList.toggle('arena-single-team',arenaTeamFilter!=='all');
 }
@@ -5282,6 +5291,7 @@ function arenaRenderPresenceSummary(nm,pending){
     document.querySelectorAll('#arenaPresenceFilters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.state===arenaPresenceFilter)));
 }
 function openMoveSheet(id){
+    if(arenaIsFixedGK(id))return showToast('Portar fix: modifică selecția din Format.');
     if(!isAdmin()||arenaMoveBusy)return;if(window._isLive){showToast('⚠️ Meciul este live.');return;}
     const p=db.players.find(x=>x.id==id);if(!p)return;arenaMoveId=p.id;
     document.getElementById('moveSheetPlayerName').textContent=p.name;
@@ -5744,35 +5754,35 @@ function refinePositionBalance(oArr, gArr, getRating) {
 // ── Unified balancing: preview only until explicit application ──
 let arenaBalanceDraft=null;
 function arenaBalanceSlots(){return ['orange','green','bench','white'].slice(0,teamFormat);}
-function arenaBalanceOptions(){return {weights:{...arenaBalanceWeights},locks:arenaConstraints().locks};}
+function arenaBalanceOptions(){return {weights:{...arenaBalanceWeights},locks:Object.fromEntries(Object.entries(arenaConstraints().locks).filter(([id])=>!arenaIsFixedGK(id))),fixedKeepers:arenaFixedGKOn()};}
 function arenaBalancePlayers(){
     const nm=db.nextMatch||{};
     const confirmed=new Set((nm.confirmedIds||[]).map(String));
     const absent=new Set((nm.absentIds||[]).map(String));
-    return db.players.filter(p=>arenaV6GuestVisible(p)&&!absent.has(String(p.id))&&(confirmed.size||nm.date?confirmed.has(String(p.id)):arenaBalanceSlots().includes(p.status)||p.status==='bench'));
+    return db.players.filter(p=>!arenaIsFixedGK(p.id)&&arenaV6GuestVisible(p)&&!absent.has(String(p.id))&&(confirmed.size||nm.date?confirmed.has(String(p.id)):arenaBalanceSlots().includes(p.status)||p.status==='bench'));
 }
-function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,db.nextMatch?.date,db.nextMatch?.time,teamFormat,arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role,p.playstyles]),arenaBalanceOptions(),arenaConstraints().form]);}
+function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,db.nextMatch?.date,db.nextMatch?.time,teamFormat,arenaFixedGKConfig(),arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role,p.playstyles]),arenaBalanceOptions(),arenaConstraints().form]);}
 function arenaBalanceSnapshot(){
     const eligible=new Set(arenaBalancePlayers().map(p=>String(p.id))),form=arenaConstraints().form;
-    const players=db.players.map(p=>{const card=eaGetPlayerCard(p),group=getPlayerPrimaryGroup(p),adj=Number(form[p.id])||0,attrs={...card.attrs,...(group==='GK'?{}:arenaExtraAttrs(p))};if(group!=='GK')for(const k of ['PAC','STA','WRK'])attrs[k]=Math.max(1,Math.min(99,attrs[k]+adj));return {id:p.id,name:p.name,group,rating:card.currentOVR,attrs,playstyles:getPlayerPlaystyles(p),status:p.status,position:getPlayerPrimaryPos(p),secondary:p.positionSecondary,confidence:arenaV6Confidence(p)};});
+    const players=db.players.map(p=>{const card=eaGetPlayerCard(p),rawGroup=getPlayerPrimaryGroup(p),fieldGK=arenaFixedGKOn()&&rawGroup==='GK'&&!arenaIsFixedGK(p.id),group=fieldGK?'MID':rawGroup,adj=Number(form[p.id])||0,attrs={...(fieldGK?eaComputeOutfieldAttributes(p):card.attrs),...(group==='GK'?{}:arenaExtraAttrs(p))};if(group!=='GK')for(const k of ['PAC','STA','WRK'])attrs[k]=Math.max(1,Math.min(99,attrs[k]+adj));return {id:p.id,name:p.name,group,rating:fieldGK?Math.round(.12*attrs.PAC+.10*attrs.SHO+.30*attrs.PAS+.25*attrs.DRI+.13*attrs.DEF+.10*attrs.PHY):card.currentOVR,attrs,playstyles:getPlayerPlaystyles(p),status:p.status,position:getPlayerPrimaryPos(p),secondary:p.positionSecondary,confidence:arenaV6Confidence(p)};});
     const ranked=players.filter(p=>eligible.has(String(p.id))&&p.group!=='GK').sort((a,b)=>b.rating-a.rating||String(a.id).localeCompare(String(b.id)));ranked.forEach((p,i)=>p.tier=Math.min(3,Math.floor(i*4/ranked.length)));
     const pairs={};for(const item of groupHistoryForDisplay(db.history).slice(0,8)){const seen=new Set();for(const h of item.rows)for(const names of [h.orangePlayers,h.greenPlayers,h.blackPlayers]){const ids=[...new Set((names||[]).map(n=>identityPlayer(n)?.id).filter(x=>x!=null))];for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)seen.add(ArenaBalance.key(ids[i],ids[j]));}for(const k of seen)pairs[k]=(pairs[k]||0)+1;}
     return {players,pairs};
 }
-function arenaBalanceCurrent(snap=arenaBalanceSnapshot()){return arenaBalanceSlots().map(k=>snap.players.filter(p=>p.status===k));}
+function arenaBalanceCurrent(snap=arenaBalanceSnapshot()){return arenaBalanceSlots().map(k=>snap.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id)));}
 function arenaBalanceLabel(q){return q.empty?'Echipe incomplete':q.score>=85?'Foarte echilibrate':q.score>=70?'Echilibrate':q.score>=50?'Pot fi îmbunătățite':'Dezechilibrate';}
 function arenaBalanceText(q){return `Δ OVR ${q.ratingGap.toFixed(1)} · Δ PAC ${q.paceGap.toFixed(1)} · ${q.stats.map(t=>t.n).join(' / ')} juc.`;}
 function arenaBalanceDetails(el,teams,q,showNames=false){
     el.replaceChildren();const info=document.createElement('div');info.className='ab-detail-summary';info.textContent=`${arenaBalanceLabel(q)} · ${q.score}/100`;el.append(info);
     const table=document.createElement('div');table.className='ab-team-grid';teams.forEach((t,i)=>{const a=q.stats[i],k=arenaBalanceSlots()[i],box=document.createElement('div');box.className='ab-team';const head=document.createElement('strong');head.textContent=teamNames[k]||k;const sub=document.createElement('span');sub.textContent=`${a.n} juc. · OVR ${a.n?a.ovr.toFixed(1):'—'}`;const roles=document.createElement('small');roles.textContent=`GK ${a.roles.GK} · DEF ${a.roles.DEF} · MID ${a.roles.MID} · FWD ${a.roles.FWD}`;const pace=document.createElement('small');pace.textContent=`PAC ${a.pace===null?'—':a.pace.toFixed(1)} · Rapizi ${a.fast} · B2B ${a.boxToBox}`;box.append(head,sub,roles,pace);const extra=document.createElement('small');extra.textContent='STA / WRK / IQ / TMW: '+a.caps.slice(0,4).map(x=>x==null?'—':Math.round(x)).join(' / ');box.append(extra);const tactical=document.createElement('small');tactical.textContent='Atac / Apărare / Construcție: '+a.caps.slice(4).map(x=>x==null?'—':Math.round(x)).join(' / ')+' · S/A/B/C '+a.tiers.join('/');box.append(tactical);if(showNames){const list=document.createElement('ul');t.forEach(p=>{const li=document.createElement('li');li.textContent=`${p.name} · ${p.rating}${p.group==='GK'?' · GK':' · PAC '+(p.attrs.PAC??40)}${p.playstyles.includes('box_to_box')?' · B2B':''}`;list.append(li);});box.append(list);}table.append(box);});el.append(table);
-    arenaV6TacticalDetails(el,teams,q);const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Decalaj atribute portari: ${q.keeperGap.toFixed(1)}`,`Decalaj PAC: ${q.paceGap.toFixed(1)} · jucători cu PAC ≥ 80: ${q.stats.map(t=>t.fast).join(" / ")}`,`Decalaj mobilitate estimată: ${q.mobilityGap.toFixed(1)} · Box-to-box: ${q.stats.map(t=>t.boxToBox).join(" / ")}`,`Dezechilibru PlayStyles (indice): ${q.styleGap.toFixed(1)}`,`Decalaj capacități colective: ${q.collectiveGap.toFixed(1)} · roluri-cheie lipsă: ${q.coverageGap}`,`Diferență dependență de lider: ${q.relianceGap.toFixed(1)}`];if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
+    arenaV6TacticalDetails(el,teams,q);const notes=document.createElement('div');notes.className='ab-notes';const rows=[`Diferență maximă OVR: ${q.ratingGap.toFixed(1)}`,`Decalaj mediu atribute de câmp: ${q.attrGap.toFixed(1)}`,`Decalaj atribute portari: ${q.keeperGap.toFixed(1)}`,`Decalaj PAC: ${q.paceGap.toFixed(1)} · jucători cu PAC ≥ 80: ${q.stats.map(t=>t.fast).join(" / ")}`,`Decalaj mobilitate estimată: ${q.mobilityGap.toFixed(1)} · Box-to-box: ${q.stats.map(t=>t.boxToBox).join(" / ")}`,`Dezechilibru PlayStyles (indice): ${q.styleGap.toFixed(1)}`,`Decalaj capacități colective: ${q.collectiveGap.toFixed(1)} · roluri-cheie lipsă: ${q.coverageGap}`,`Diferență dependență de lider: ${q.relianceGap.toFixed(1)}`];if(arenaFixedGKOn())rows.push('Portari ficși: excluși din echilibrarea echipelor de câmp.');else if(q.missingGK)rows.push(q.gkTotal<teams.length?'Nu sunt suficienți portari principali pentru toate echipele.':'Există echipe fără portar principal.');if(q.sizeGap>1)rows.push('Numărul jucătorilor diferă cu mai mult de unul.');rows.forEach(x=>{const line=document.createElement('div');line.textContent=x;notes.append(line);});el.append(notes);
 }
 function askFormatThenBalance(mode){return doBalance(mode);}
 let arenaV5Generating=false;
 async function doBalance(mode='smart'){
     if(arenaV5Generating)return;
     if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy)return showToast('⚠️ Echipele nu pot fi modificate acum.');
-    const eligible=arenaBalancePlayers();if(eligible.length<teamFormat)return showToast(`⚠️ Minim ${teamFormat} jucători eligibili.`);
+    if(!arenaFixedGKValidate())return;const eligible=arenaBalancePlayers();if(eligible.length<teamFormat)return showToast(`⚠️ Minim ${teamFormat} jucători eligibili.`);
     const select=document.getElementById('arenaBalanceMode');if(select){if(mode)select.value=mode==='general'?'smart':mode;mode=select.value||'smart';}
     const snap=arenaBalanceSnapshot(),ids=new Set(eligible.map(p=>String(p.id))),pool=snap.players.filter(p=>ids.has(String(p.id)));
     const count=teamFormat,fp=arenaBalanceFingerprint(),btn=document.querySelector('.ab-actions .ab-primary');arenaV5Generating=true;if(btn){btn.disabled=true;btn.textContent='Se generează…';}
@@ -6186,10 +6196,10 @@ function applyThreeTeamUI(){ applyTeamFormatUI(); }
 let startBenchChoice = null; // ce echipă (orange/green/bench) stă pe bancă la acest meci — alegere temporară, NU schimbă echipele din dashboard
 
 function openStartMatch(){
-    if(!isAdmin()) return;
+    if(!isAdmin()||!arenaFixedGKValidate()) return;
     if(teamFormat===4||db.players.some(p=>p.status==='white'))return showToast('Live V7 acceptă momentan 2 sau 3 echipe. Echipa 4 nu va fi omisă.');
-    const bP = db.players.filter(p=>p.status==='bench');
-    const has3 = bP.length > 0; // auto-detect from bench players
+    const bP = db.players.filter(p=>p.status==='bench'&&!arenaIsFixedGK(p.id));
+    const has3 = arenaFixedGKOn()||bP.length > 0; // auto-detect from bench players
     startBenchChoice = 'bench'; // implicit: echipa deja pe bancă rămâne pe bancă, dacă adminul nu alege alta
 
     if (has3) {
@@ -6203,9 +6213,9 @@ function openStartMatch(){
 // ── Step 1 (doar mod 3 echipe): alege ce echipă stă pe bancă prima repriză ──
 function renderStartTeamPicker(){
     const groups = [
-        { key:'orange', name: teamNames.orange,        color: teamColors.orange,        players: db.players.filter(p=>p.status==='orange') },
-        { key:'green',  name: teamNames.green,          color: teamColors.green,         players: db.players.filter(p=>p.status==='green')  },
-        { key:'bench',  name: teamNames.bench||'Echipa 3', color: teamColors.bench||'#7c4dff', players: db.players.filter(p=>p.status==='bench') },
+        { key:'orange', name: teamNames.orange,        color: teamColors.orange,        players: db.players.filter(p=>p.status==='orange'&&!arenaIsFixedGK(p.id)) },
+        { key:'green',  name: teamNames.green,          color: teamColors.green,         players: db.players.filter(p=>p.status==='green'&&!arenaIsFixedGK(p.id))  },
+        { key:'bench',  name: teamNames.bench||'Echipa 3', color: teamColors.bench||'#7c4dff', players: db.players.filter(p=>p.status==='bench'&&!arenaIsFixedGK(p.id)) },
     ];
 
     document.getElementById('startMatchBody').innerHTML =
@@ -6240,11 +6250,11 @@ function selectStartingBench(key){
 // ── Step 2: rezumat final + buton de start ──────────────────────────────
 function renderStartMatchSummary(){
     const groups = {
-        orange: { name: teamNames.orange,          color: teamColors.orange,          players: db.players.filter(p=>p.status==='orange') },
-        green:  { name: teamNames.green,            color: teamColors.green,           players: db.players.filter(p=>p.status==='green')  },
-        bench:  { name: teamNames.bench||'Echipa 3', color: teamColors.bench||'#111111', players: db.players.filter(p=>p.status==='bench') },
+        orange: { name: teamNames.orange,          color: teamColors.orange,          players: db.players.filter(p=>p.status==='orange'&&!arenaIsFixedGK(p.id)) },
+        green:  { name: teamNames.green,            color: teamColors.green,           players: db.players.filter(p=>p.status==='green'&&!arenaIsFixedGK(p.id))  },
+        bench:  { name: teamNames.bench||'Echipa 3', color: teamColors.bench||'#111111', players: db.players.filter(p=>p.status==='bench'&&!arenaIsFixedGK(p.id)) },
     };
-    const has3 = groups.bench.players.length > 0;
+    const has3 = arenaFixedGKOn()||groups.bench.players.length > 0;
     const benchKey = has3 ? (startBenchChoice || 'bench') : null;
 
     const teamBlock = (key) => {
@@ -6273,7 +6283,8 @@ function renderStartMatchSummary(){
         + teamBlock('green')
         + (has3 ? teamBlock('bench') : '');
 
-    const canStart = groups[playingKeys[0]].players.length > 0 && groups[playingKeys[1]].players.length > 0;
+    arenaFixedGKStartNote(playingKeys);
+    const canStart = groups[playingKeys[0]].players.length > 0 && groups[playingKeys[1]].players.length > 0 && (!arenaFixedGKOn()||groups.bench.players.length>0&&arenaFixedGKIds().length===2);
     document.getElementById('startMatchActions').innerHTML =
         `<button id="launchLiveBtn" onclick="launchLive()" ${canStart?'':'disabled style="opacity:.4;cursor:not-allowed;"'}
             style="padding:14px;border-radius:10px;font-family:'Bebas Neue',sans-serif;font-size:1rem;letter-spacing:2px;cursor:pointer;background:linear-gradient(135deg,#dff3df,#28a745);border:1px solid #28a745;color:#3a2f1f;">
@@ -6285,6 +6296,7 @@ function renderStartMatchSummary(){
 function closeStartMatch(){ document.getElementById('startMatchOverlay').style.display='none'; }
 
 async function launchLive(){
+    if(!arenaFixedGKValidate())return;
     if(!isAdmin()||teamFormat===4||db.players.some(p=>p.status==='white'))return showToast('Live V7 acceptă momentan 2 sau 3 echipe.');
     const btn = document.getElementById('launchLiveBtn');
     if(btn){ btn.disabled=true; btn.textContent='⏳ Se pregătește...'; }
@@ -6301,7 +6313,7 @@ async function launchLive(){
         // 1) Un jucător nu poate fi în 2 meciuri live în același timp
         if(isOn(oth) && oth.roster){
             const busy = new Set([...(oth.roster.orange||[]),...(oth.roster.green||[]),...(oth.roster.bench||[])]);
-            const clash = db.players.filter(p=>['orange','green','bench'].includes(p.status) && busy.has(p.id)).map(p=>p.name);
+            const clash = db.players.filter(p=>(['orange','green','bench'].includes(p.status)||arenaIsFixedGK(p.id)) && [...busy].some(id=>String(id)===String(p.id))).map(p=>p.name);
             if(clash.length){ resetBtn(); showToast(`⛔ Deja în Meciul ${other} live: ${clash.join(', ')} — scoate-i dintr-un meci.`); return; }
         }
         // 2) Acest meci e deja pornit → nu-i ștergem scorul fără confirmare
@@ -6313,8 +6325,8 @@ async function launchLive(){
     }catch(e){resetBtn();showToast('Nu am putut verifica meciurile active: '+e.message);return;}
     window._confirmRelaunch=false;
 
-    const bP = db.players.filter(p=>p.status==='bench');
-    const has3 = bP.length > 0; // auto-detect from bench players
+    const bP = db.players.filter(p=>p.status==='bench'&&!arenaIsFixedGK(p.id));
+    const has3 = arenaFixedGKOn()||bP.length > 0; // auto-detect from bench players
     const benchKey = has3 ? (startBenchChoice || 'bench') : null;
     const playKeys = has3 ? ['orange','green','bench'].filter(k=>k!==benchKey) : [];
 
@@ -6325,11 +6337,12 @@ async function launchLive(){
     try{
         // Exact pre-match snapshot: before any slot rotation changes the groups.
         const snap=arenaBalanceSnapshot(), initialKeys=has3?['orange','green','bench']:['orange','green'];
-        const initialTeams=initialKeys.map(k=>snap.players.filter(p=>p.status===k));
+        const initialTeams=initialKeys.map(k=>snap.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id)));
         if(initialTeams.some(t=>!t.length))throw Error('Echipe incomplete.');
+        if(arenaFixedGKOn()){const assigned=new Set(initialTeams.flat().map(p=>String(p.id)));if(arenaBalancePlayers().some(p=>!assigned.has(String(p.id))))throw Error('Alocă toți jucătorii de câmp înainte de start.');}
         const q=ArenaBalance.evaluate(initialTeams,snap.pairs,arenaBalanceOptions());
         const matchDate=arenaDateKey(db.nextMatch.date)||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Bucharest'}).format(new Date());
-        const snapshot=v6Snapshot(initialTeams,q,'Start Live V7');snapshot.labels=initialKeys.map(k=>teamNames[k]);
+        const snapshot=v6Snapshot(initialTeams,q,'Start Live V7');snapshot.labels=initialKeys.map(k=>teamNames[k]);if(arenaFixedGKOn()){const c=arenaFixedGKConfig();snapshot.fixed_keepers={orange:snap.players.find(p=>String(p.id)===c.orange),green:snap.players.find(p=>String(p.id)===c.green)};}
         const {data:archive,error:archiveErr}=await sb.from('arena_balance_snapshots').insert({slot,match_date:matchDate,match_time:db.nextMatch.time||null,format:initialTeams.length,snapshot,published:false}).select('id').single();
         if(archiveErr)throw Error('Configurația V6 nu a putut fi arhivată: '+archiveErr.message);
         let colorMap = {};
@@ -6352,9 +6365,9 @@ async function launchLive(){
             // identitatea (numele) afișată se amesteca. Acum mutăm jucătorii ca
             // statusul lor din DB să reflecte chiar alegerea făcută mai sus. ***
             const groupPlayers = {
-                orange: db.players.filter(p=>p.status==='orange'),
-                green:  db.players.filter(p=>p.status==='green'),
-                bench:  db.players.filter(p=>p.status==='bench'),
+                orange: db.players.filter(p=>p.status==='orange'&&!arenaIsFixedGK(p.id)),
+                green:  db.players.filter(p=>p.status==='green'&&!arenaIsFixedGK(p.id)),
+                bench:  db.players.filter(p=>p.status==='bench'&&!arenaIsFixedGK(p.id)),
             };
             const targetSlotForGroup = { [playKeys[0]]:'orange', [playKeys[1]]:'green', [benchKey]:'bench' };
 
@@ -6377,6 +6390,12 @@ async function launchLive(){
         patch.roster = { orange:[], green:[], bench:[] };
         initialTeams.forEach((t,i)=>{const key=initialKeys[i],target=has3?(key===benchKey?'bench':key===playKeys[0]?'orange':'green'):key;patch.roster[target]=t.map(p=>p.id);});
 
+        if(arenaFixedGKOn()){
+            const c=arenaFixedGKConfig(),a=db.players.find(p=>String(p.id)===c.orange),b=db.players.find(p=>String(p.id)===c.green);
+            if(!a||!b||a.id===b.id)throw Error('Portari ficși invalizi.');
+            patch.roster.fixed_keepers={orange:a.id,green:b.id};
+            patch.roster.orange.push(a.id);patch.roster.green.push(b.id);
+        }
         // Reset live goals and rounds doar pentru slotul acesta (celălalt meci rămâne neatins)
         const { error: lsErr } = await sb.rpc('arena_v7_prepare',{p_slot:slot,p_state:patch,p_expected_started:mineStarted});
         if (lsErr) throw lsErr;
@@ -6940,7 +6959,7 @@ function arenaClearConstraints(){if(!isAdmin())return;arenaSetConstraints({locks
 function arenaOpenConstraints(){if(!isAdmin())return;const root=document.getElementById('arenaConstraintsBody'),cfg=arenaConstraints();root.replaceChildren();for(const p of arenaBalancePlayers().sort((a,b)=>a.name.localeCompare(b.name))){const row=document.createElement('div');row.className='ab-v5-row';const label=document.createElement('strong');label.textContent=p.name;const lock=document.createElement('select');lock.setAttribute('aria-label','Echipă fixă '+p.name);lock.add(new Option('Liber',''));arenaBalanceSlots().forEach((k,i)=>lock.add(new Option(teamNames[k]||k,String(i))));lock.value=cfg.locks[p.id]??'';lock.onchange=()=>{const x=arenaConstraints();if(lock.value==='')delete x.locks[p.id];else x.locks[p.id]=Number(lock.value);arenaSetConstraints(x);};const form=document.createElement('select');form.setAttribute('aria-label','Formă fizică '+p.name);for(const [v,t] of [[0,'Normal'],[-5,'Ușor obosit'],[-10,'Obosit'],[5,'Proaspăt']])form.add(new Option(t,String(v)));form.value=cfg.form[p.id]||'0';form.onchange=()=>{const x=arenaConstraints();if(Number(form.value))x.form[p.id]=Number(form.value);else delete x.form[p.id];arenaSetConstraints(x);};if(getPlayerPrimaryGroup(p)==='GK')form.disabled=true;row.append(label,lock,form);root.append(row);}const d=document.getElementById('arenaConstraintsDialog');if(!d.open)d.showModal();}
 function arenaShowVariants(variants,before,mode){const dialog=document.getElementById('arenaBalanceDialog'),tabs=document.getElementById('arenaVariantTabs');tabs.replaceChildren();const fp=arenaBalanceFingerprint();const select=i=>{const result=variants[i];arenaBalanceDraft={...result,slot:db.activeMatch,fingerprint:fp,before,mode};document.getElementById('arenaBalanceComparison').textContent=`Acum ${before.empty?'—':before.score+'/100'} → Propunere ${result.quality.score}/100${result.exact?' · optim global pentru criteriul curent':''}`;arenaBalanceDetails(document.getElementById('arenaBalancePreview'),result.teams,result.quality,true);[...tabs.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));};variants.forEach((v,i)=>{const b=document.createElement('button');b.type='button';b.textContent=v.label+' · '+v.quality.score;b.onclick=()=>select(i);tabs.append(b);});select(0);if(!dialog.open)dialog.showModal();}
 function arenaSuggestSwap(){if(!isAdmin()||window._isLive||arenaMoveBusy)return;const snap=arenaBalanceSnapshot(),opts=arenaBalanceOptions(),teams=arenaBalanceCurrent(snap),before=ArenaBalance.evaluate(teams,snap.pairs,opts),assigned=teams.flat().map(p=>String(p.id)).sort().join(','),eligible=arenaBalancePlayers().map(p=>String(p.id)).sort().join(',');if(assigned!==eligible||before.empty)return showToast('⚠️ Alocă întâi întregul lot eligibil.');if(teams.some((t,i)=>t.some(p=>Object.hasOwn(opts.locks,p.id)&&opts.locks[p.id]!==i)))return showToast('⚠️ Echipele actuale nu respectă blocările. Generează din nou.');let best=null;for(let a=0;a<teams.length;a++)for(let b=a+1;b<teams.length;b++)for(let i=0;i<teams[a].length;i++)for(let j=0;j<teams[b].length;j++){const x=teams[a][i],y=teams[b][j];if(Object.hasOwn(opts.locks,x.id)||Object.hasOwn(opts.locks,y.id))continue;const copy=teams.map(t=>[...t]);copy[a][i]=y;copy[b][j]=x;const quality=ArenaBalance.evaluate(copy,snap.pairs,opts);if(quality.gkExcess<=before.gkExcess&&quality.cost<before.cost-1e-6&&(!best||quality.cost<best.quality.cost))best={teams:copy,quality,label:x.name+' ↔ '+y.name};}if(!best)return showToast('Nu am găsit un schimb individual care îmbunătățește scorul.');arenaShowVariants([best],before,'smart');}
-function arenaCaptainStart(){if(!isAdmin()||window._isLive||arenaMoveBusy)return;const snap=arenaBalanceSnapshot(),opts=arenaBalanceOptions(),ids=new Set(arenaBalancePlayers().map(p=>String(p.id))),pool=snap.players.filter(p=>ids.has(String(p.id))),count=teamFormat;if(pool.length<count)return showToast('Lot insuficient.');const teams=Array.from({length:count},()=>[]);pool.forEach(p=>{if(Object.hasOwn(opts.locks,p.id))teams[opts.locks[p.id]]?.push(p);});const caps=teams.map(()=>Math.floor(pool.length/count));teams.map((t,i)=>i).sort((a,b)=>teams[b].length-teams[a].length).slice(0,pool.length%count).forEach(i=>caps[i]++);if(teams.some((t,i)=>t.length>caps[i]))return showToast('Blocările depășesc capacitatea unei echipe.');const remaining=pool.filter(p=>!Object.hasOwn(opts.locks,p.id));const fp=arenaBalanceFingerprint(),root=document.getElementById('arenaCaptainBody'),dialog=document.getElementById('arenaCaptainDialog');let turn=0;const undo=[];const turnOrder=Array.from({length:Math.max(...caps)},(_,r)=>Array.from({length:count},(_,i)=>r%2?count-1-i:i)).flat();function draw(){root.replaceChildren();const q=ArenaBalance.evaluate(teams,snap.pairs,opts);arenaBalanceDetails(root,teams,q,true);const line=document.createElement('p');line.textContent=remaining.length?'Scor provizoriu — lot incomplet. Δ OVR '+q.ratingGap.toFixed(1):'Lot complet · verifică portarii și diferențele înainte de aplicare.';root.append(line);if(!remaining.length){const b=document.createElement('button');b.textContent='Revizuiește și aplică';b.onclick=()=>{if(fp!==arenaBalanceFingerprint())return showToast('Lot modificat. Reîncepe.');dialog.close();arenaShowVariants([{teams:teams.map(t=>[...t]),quality:q,label:'Căpitani'}],ArenaBalance.evaluate(arenaBalanceCurrent(snap),snap.pairs,opts),'smart');};root.append(b);}else{while(turn<turnOrder.length&&teams[turnOrder[turn]].length>=caps[turnOrder[turn]])turn++;const idx=turnOrder[turn];if(idx==null)return;const heading=document.createElement('strong');heading.textContent='Alege pentru '+(teamNames[arenaBalanceSlots()[idx]]||arenaBalanceSlots()[idx])+' (prima alegere poate fi căpitanul)';root.append(heading);const sel=document.createElement('select');sel.add(new Option('Alege jucător',''));remaining.forEach(p=>sel.add(new Option(p.name+' · '+p.rating+(p.group==='GK'?' · GK':''),String(p.id))));const b=document.createElement('button');b.textContent='Alege';b.onclick=()=>{const i=remaining.findIndex(p=>String(p.id)===sel.value);if(i<0)return;const [p]=remaining.splice(i,1);undo.push({idx,p,turn});teams[idx].push(p);turn++;draw();};root.append(sel,b);}if(undo.length){const b=document.createElement('button');b.textContent='Anulează ultima alegere';b.onclick=()=>{const x=undo.pop();teams[x.idx].pop();remaining.push(x.p);turn=x.turn;draw();};root.append(b);}}draw();dialog.showModal();}
+function arenaCaptainStart(){if(!arenaFixedGKValidate())return;if(!isAdmin()||window._isLive||arenaMoveBusy)return;const snap=arenaBalanceSnapshot(),opts=arenaBalanceOptions(),ids=new Set(arenaBalancePlayers().map(p=>String(p.id))),pool=snap.players.filter(p=>ids.has(String(p.id))),count=teamFormat;if(pool.length<count)return showToast('Lot insuficient.');const teams=Array.from({length:count},()=>[]);pool.forEach(p=>{if(Object.hasOwn(opts.locks,p.id))teams[opts.locks[p.id]]?.push(p);});const caps=teams.map(()=>Math.floor(pool.length/count));teams.map((t,i)=>i).sort((a,b)=>teams[b].length-teams[a].length).slice(0,pool.length%count).forEach(i=>caps[i]++);if(teams.some((t,i)=>t.length>caps[i]))return showToast('Blocările depășesc capacitatea unei echipe.');const remaining=pool.filter(p=>!Object.hasOwn(opts.locks,p.id));const fp=arenaBalanceFingerprint(),root=document.getElementById('arenaCaptainBody'),dialog=document.getElementById('arenaCaptainDialog');let turn=0;const undo=[];const turnOrder=Array.from({length:Math.max(...caps)},(_,r)=>Array.from({length:count},(_,i)=>r%2?count-1-i:i)).flat();function draw(){root.replaceChildren();const q=ArenaBalance.evaluate(teams,snap.pairs,opts);arenaBalanceDetails(root,teams,q,true);const line=document.createElement('p');line.textContent=remaining.length?'Scor provizoriu — lot incomplet. Δ OVR '+q.ratingGap.toFixed(1):'Lot complet · verifică portarii și diferențele înainte de aplicare.';root.append(line);if(!remaining.length){const b=document.createElement('button');b.textContent='Revizuiește și aplică';b.onclick=()=>{if(fp!==arenaBalanceFingerprint())return showToast('Lot modificat. Reîncepe.');dialog.close();arenaShowVariants([{teams:teams.map(t=>[...t]),quality:q,label:'Căpitani'}],ArenaBalance.evaluate(arenaBalanceCurrent(snap),snap.pairs,opts),'smart');};root.append(b);}else{while(turn<turnOrder.length&&teams[turnOrder[turn]].length>=caps[turnOrder[turn]])turn++;const idx=turnOrder[turn];if(idx==null)return;const heading=document.createElement('strong');heading.textContent='Alege pentru '+(teamNames[arenaBalanceSlots()[idx]]||arenaBalanceSlots()[idx])+' (prima alegere poate fi căpitanul)';root.append(heading);const sel=document.createElement('select');sel.add(new Option('Alege jucător',''));remaining.forEach(p=>sel.add(new Option(p.name+' · '+p.rating+(p.group==='GK'?' · GK':''),String(p.id))));const b=document.createElement('button');b.textContent='Alege';b.onclick=()=>{const i=remaining.findIndex(p=>String(p.id)===sel.value);if(i<0)return;const [p]=remaining.splice(i,1);undo.push({idx,p,turn});teams[idx].push(p);turn++;draw();};root.append(sel,b);}if(undo.length){const b=document.createElement('button');b.textContent='Anulează ultima alegere';b.onclick=()=>{const x=undo.pop();teams[x.idx].pop();remaining.push(x.p);turn=x.turn;draw();};root.append(b);}}draw();dialog.showModal();}
 async function arenaBalanceAudit(){if(!isAdmin())return;const root=document.getElementById('arenaAuditBody'),dialog=document.getElementById('arenaAuditDialog');root.textContent='Se încarcă…';dialog.showModal();const add=(s)=>{const e=document.createElement('p');e.textContent=s;root.append(e);};root.replaceChildren();const counts=[0,0,0,0];for(const h of db.history){if(h.roundsDetail?.length)continue;const m=String(h.score||'').match(/^\s*(\d+)\s*[:\-]\s*(\d+)\s*$/);if(!m)continue;const d=Math.abs(Number(m[1])-Number(m[2]));counts[d===0?0:d<=2?1:d<=4?2:3]++;}const n=counts.reduce((s,x)=>s+x,0);add('Sezon curent · meciuri simple cu scor de goluri: '+n);add('Egal: '+counts[0]+' · 1–2 goluri: '+counts[1]+' · 3–4: '+counts[2]+' · 5+: '+counts[3]);if(n)add('Meciuri strânse: '+Math.round(100*(counts[0]+counts[1])/n)+'%');add('Turele cu scor de victorii, nu goluri, sunt excluse. Aceste rezultate nu demonstrează efectul V5.');arenaAuditApplied(add);try{const ids=db.history.map(h=>h._dbId).filter(x=>x!=null);const votes=[0,0,0,0,0];for(let i=0;i<ids.length;i+=40){for(let offset=0;;offset+=500){const {data,error}=await sb.from('potm_votes').select('id,balance_feedback').in('match_id',ids.slice(i,i+40)).not('balance_feedback','is',null).order('id').range(offset,offset+499);if(error)throw error;for(const v of data||[])if(v.balance_feedback>=1&&v.balance_feedback<=5)votes[v.balance_feedback-1]++;if((data||[]).length<500)break;}}const total=votes.reduce((s,x)=>s+x,0);add('Feedback POTM · '+total+' evaluări');['Foarte dezechilibrate','Dezechilibrate','Acceptabile','Echilibrate','Foarte echilibrate'].forEach((t,i)=>add(t+': '+votes[i]));}catch(e){add('Feedback indisponibil: '+e.message);}}
 async function arenaGenerateVariants(pool,count,pairs,opts,modes){
     if(typeof Worker==='function'){
@@ -6955,3 +6974,16 @@ function arenaDateKey(v){const d=parseDateToObj(String(v||''));return Number.isF
 function arenaRosterKey(teams){return JSON.stringify(teams.map(t=>t.map(String).sort()).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));}
 function arenaRecordApplied(draft){try{const date=arenaDateKey(db.nextMatch.date);if(!date)return;const records=arenaAppliedRecords(),key=arenaConstraintKey(),record={key,date,time:db.nextMatch.time,created:Date.now(),roster:arenaRosterKey(draft.teams.map(t=>t.map(p=>p.id))),format:teamFormat,score:draft.quality.score,variant:draft.label,weights:{...arenaBalanceWeights}};localStorage.setItem(arenaAppliedKey(),JSON.stringify([record,...records.filter(r=>r.key!==key)].slice(0,200)));}catch(e){console.warn('V5 local audit:',e.message);}}
 function arenaAuditApplied(add){const records=arenaAppliedRecords().filter(r=>r.format===2),matched=[];for(const r of records){const candidates=db.history.filter(h=>!h.roundsDetail?.length&&arenaDateKey(h.date)===r.date).filter(h=>{const t=[h.orangePlayers||[],h.greenPlayers||[]].map(names=>names.map(n=>identityPlayer(n)?.id));return t.every(x=>x.length&&x.every(id=>id!=null))&&arenaRosterKey(t)===r.roster;});if(candidates.length!==1)continue;const h=candidates[0],m=String(h.score||'').match(/^\s*(\d+)\s*[:\-]\s*(\d+)\s*$/);if(m)matched.push({id:h._dbId,score:r.score,diff:Math.abs(Number(m[1])-Number(m[2]))});}const unique=matched.filter((r,i)=>matched.filter(x=>x.id===r.id).length===1);add('Propuneri V5 salvate pe acest dispozitiv (2 echipe): '+records.length+' · asociate unic cu un rezultat: '+unique.length);for(const [label,lo,hi] of [['Sub 70',0,69],['70–84',70,84],['85–100',85,100]]){const g=unique.filter(r=>r.score>=lo&&r.score<=hi);if(g.length)add(label+': '+g.length+' meciuri · diferență medie '+(g.reduce((s,x)=>s+x.diff,0)/g.length).toFixed(1)+' goluri');}add('Asociere orientativă după data și lotul identic; nu ajustează automat ponderile.');}
+
+
+// V7.3 — portarii sunt legați de poarta fizică, nu de identitatea echipei.
+function arenaFixedGKKey(){return 'arena-fixed-gk:'+String(currentUser?.id||'local')+':'+db.activeMatch+':'+String(db.nextMatch?.date||'')+':'+String(db.nextMatch?.time||'');}
+function arenaFixedGKConfig(){try{return JSON.parse(localStorage.getItem(arenaFixedGKKey())||'{}')||{};}catch(_){return {};}}
+function arenaFixedGKOn(){return teamFormat===3&&arenaFixedGKConfig().enabled===true;}
+function arenaFixedGKCandidates(){const nm=db.nextMatch||{},yes=new Set((nm.confirmedIds||[]).map(String)),no=new Set((nm.absentIds||[]).map(String));return db.players.filter(p=>arenaV6GuestVisible(p)&&!no.has(String(p.id))&&(yes.size||nm.date?yes.has(String(p.id)):['orange','green','bench'].includes(p.status)||arenaFixedGKConfig().orange===String(p.id)||arenaFixedGKConfig().green===String(p.id)));}
+function arenaFixedGKIds(){if(!arenaFixedGKOn())return [];const c=arenaFixedGKConfig(),valid=new Set(arenaFixedGKCandidates().map(p=>String(p.id)));return [...new Set([c.orange,c.green].filter(id=>id&&valid.has(String(id))).map(String))];}
+function arenaIsFixedGK(id){return arenaFixedGKIds().includes(String(id));}
+function arenaFixedGKValidate(){if(!arenaFixedGKOn())return true;if(arenaFixedGKIds().length!==2){showToast('Selectează doi portari ficși diferiți și confirmați.');return false;}return true;}
+function arenaFixedGKRender(){const root=document.getElementById('arenaFixedGKPanel');if(!root)return;root.hidden=teamFormat!==3||!isAdmin();if(root.hidden)return;const c=arenaFixedGKConfig();const toggle=document.getElementById('arenaFixedGKToggle');toggle.checked=arenaFixedGKOn();toggle.disabled=!!window._isLive;const fields=document.getElementById('arenaFixedGKFields');fields.hidden=!toggle.checked;const opts=arenaFixedGKCandidates().sort((a,b)=>(getPlayerPrimaryGroup(b)==='GK')-(getPlayerPrimaryGroup(a)==='GK')||a.name.localeCompare(b.name));for(const slot of ['orange','green']){const el=document.getElementById('arenaFixedGK_'+slot);el.replaceChildren(new Option('Alege portar',''));opts.filter(p=>String(p.id)!==String(c[slot==='orange'?'green':'orange']||'')).forEach(p=>el.add(new Option(p.name+(getPlayerPrimaryGroup(p)==='GK'?' · GK':''),String(p.id))));el.value=String(c[slot]||'');el.disabled=!!window._isLive;}document.getElementById('arenaFixedGKCount').textContent=arenaFixedGKIds().length+'/2 portari aleși · nu intră în rotație';}
+function arenaFixedGKChange(){if(!isAdmin()||window._isLive||arenaMoveBusy||arenaAttendanceBusy)return;const enabled=document.getElementById('arenaFixedGKToggle').checked;const orange=document.getElementById('arenaFixedGK_orange').value,green=document.getElementById('arenaFixedGK_green').value;localStorage.setItem(arenaFixedGKKey(),JSON.stringify({enabled,orange,green}));arenaBalanceDraft=null;render();}
+function arenaFixedGKStartNote(playingKeys){if(!arenaFixedGKOn())return;const c=arenaFixedGKConfig(),root=document.getElementById('startMatchBody'),box=document.createElement('div');box.style.cssText='padding:10px;border:1px solid #91b9aa;border-radius:10px;background:#e6f3eb;margin:8px 0';const h=document.createElement('strong');h.textContent='🧤 Doi portari ficși — porțile nu se rotesc';box.append(h);for(const [i,slot] of ['orange','green'].entries()){const line=document.createElement('div');line.textContent='Poarta '+(i+1)+' · '+(teamNames[playingKeys[i]]||'—')+' la start: '+(db.players.find(p=>String(p.id)===String(c[slot]))?.name||'Neselectat');box.append(line);}root.prepend(box);}

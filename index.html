@@ -1282,6 +1282,10 @@
         <button class="tf-btn" id="tfBtn4" onclick="setTeamFormat(4)">4 Echipe</button>
     </div>
 </div>
+<section id="arenaFixedGKPanel" hidden style="margin:0 0 12px;padding:12px;border:1px solid #c8dcd5;border-radius:12px;background:#fff;">
+<label style="display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700"><input id="arenaFixedGKToggle" type="checkbox" onchange="arenaFixedGKChange()" style="width:22px;height:22px;flex-shrink:0"> 3 echipe · 2 portari ficși</label>
+<div id="arenaFixedGKFields" hidden><p style="font-size:.82rem;margin:4px 0 10px">Portarii rămân la porțile fizice; doar jucătorii de câmp se rotesc.</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><label style="min-width:0;font-size:.8rem">Poarta 1 (slot portocaliu)<select id="arenaFixedGK_orange" onchange="arenaFixedGKChange()" style="width:100%;min-height:44px;font-size:16px;border:1px solid #c8dcd5;border-radius:8px"></select></label><label style="min-width:0;font-size:.8rem">Poarta 2 (slot verde)<select id="arenaFixedGK_green" onchange="arenaFixedGKChange()" style="width:100%;min-height:44px;font-size:16px;border:1px solid #c8dcd5;border-radius:8px"></select></label></div><small id="arenaFixedGKCount" style="display:block;margin-top:8px;color:#146653"></small></div></section>
+
 
 <!-- Panou de echilibrare — mutat aici, lângă Format, ca să fie evident ce
      face fiecare mod ÎNAINTE să apeși, nu ascuns într-un popup mic. -->
@@ -1966,8 +1970,8 @@
 <script src="smart-rating.js?v=20261130g"></script>
 <script src="team-balance.js?v=20261130g"></script>
 <script src="player-editor.js?v=20261130g"></script>
-<script src="arena-v6.js?v=20261130g"></script>
-<script src="app.js?v=20261130g"></script>
+<script src="arena-v6.js?v=20261130i"></script>
+<script src="app.js?v=20261130i"></script>
 
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic
