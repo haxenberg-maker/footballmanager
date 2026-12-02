@@ -1116,9 +1116,21 @@ function computePotmWinnerForRows(rows){
     return { winnerId, source, votes };
 }
 
-// "MVP din meciuri" — NU voturile colegilor (mvp_votes), ci golgheterul cu
-// cele mai multe minute jucate: goluri + asisturi + minute/90, calculat pe o
-// sesiune întreagă (chrono = rows în ordine cronologică) sau pe un meci simplu.
+// MVP statistic: 2 puncte/gol normal + 1 punct/assist; la egalitate,
+// mai multe goluri, apoi mai mult timp jucat. Departajările la penalty sunt
+// excluse din playerGoals/playerAssists la încărcarea istoricului.
+// Se calculează pe întregul grup de meciuri (3 echipe) sau pe un meci simplu.
+const MATCH_MVP_GOAL_WEIGHT = 2;
+const MATCH_MVP_ASSIST_WEIGHT = 1;
+function matchMvpScore(goals, assists){
+    return (Number(goals)||0)*MATCH_MVP_GOAL_WEIGHT + (Number(assists)||0)*MATCH_MVP_ASSIST_WEIGHT;
+}
+function compareMatchMvp(a,b){
+    return b.score-a.score || b.goals-a.goals || (b.seconds||0)-(a.seconds||0) || a.name.localeCompare(b.name,'ro');
+}
+function matchMvpScoreLabel(mvp){
+    return `${mvp.score} pct MVP${mvp.manual?' · ales manual':''}`;
+}
 // Reutilizat de renderSessionCard (badge-ul ⭐ MVP) și de clasamentul de
 // Premii (numărătoarea totală).
 function computeSessionMvpWinner(chrono){
@@ -1133,10 +1145,10 @@ function computeSessionMvpWinner(chrono){
     if (chrono.some(h=>h.mvpCleared)) return null;
 
     const totalGoals = {};
-    chrono.forEach(h => { Object.entries(h.playerGoals||{}).forEach(([n,g]) => { totalGoals[n]=(totalGoals[n]||0)+g; }); });
+    chrono.forEach(h => { Object.entries(h.playerGoals||{}).forEach(([n,g]) => { totalGoals[n]=(totalGoals[n]||0)+(Number(g)||0); }); });
 
     const totalAssists = {};
-    chrono.forEach(h => { Object.entries(h.playerAssists||{}).forEach(([n,a]) => { totalAssists[n]=(totalAssists[n]||0)+a; }); });
+    chrono.forEach(h => { Object.entries(h.playerAssists||{}).forEach(([n,a]) => { totalAssists[n]=(totalAssists[n]||0)+(Number(a)||0); }); });
 
     const totalSeconds = {};
     chrono.forEach(h => {
@@ -1151,9 +1163,10 @@ function computeSessionMvpWinner(chrono){
     const candidates = [...allNames].map(name => {
         const goals = totalGoals[name] || 0;
         const assists = totalAssists[name] || 0;
-        const minutes = Math.round((totalSeconds[name]||0) / 60);
-        return { name, goals, assists, minutes, score: goals + assists + minutes/90 };
-    }).sort((a,b) => b.score - a.score);
+        const seconds = totalSeconds[name]||0;
+        const minutes = Math.round(seconds / 60);
+        return { name, goals, assists, minutes, seconds, score: matchMvpScore(goals, assists) };
+    }).sort(compareMatchMvp);
 
     // Suprascrierea manuală (setată din setari.html) are prioritate — dacă
     // admin a ales explicit pe cineva, ăla e MVP-ul, indiferent de calcul.
@@ -1161,7 +1174,7 @@ function computeSessionMvpWinner(chrono){
         const p = db.players.find(x=>x.id===manualId);
         if (p) {
             const existing = candidates.find(c=>c.name===p.name);
-            return existing || { name: p.name, goals: 0, assists: 0, minutes: 0, score: 0 };
+            return existing ? {...existing, manual:true} : { name: p.name, goals: 0, assists: 0, minutes: 0, seconds: 0, score: 0, manual:true };
         }
     }
     return candidates[0] || null;
@@ -1620,7 +1633,7 @@ function getPlayerMvpHistory(playerName){
     groupHistoryForDisplay(db.history).forEach(item => {
         const winner = computeSessionMvpWinner(item.rows);
         if (winner && winner.name === playerName) {
-            out.push({ date: item.rows[0].date, goals: winner.goals, assists: winner.assists, minutes: winner.minutes });
+            out.push({ date: item.rows[0].date, goals: winner.goals, assists: winner.assists, minutes: winner.minutes, score:winner.score, manual:!!winner.manual });
         }
     });
     return out.sort((a,b) => parseDateToObj(b.date) - parseDateToObj(a.date));
@@ -1669,13 +1682,13 @@ function renderPairBodyPublic(h, opts){
         makeTeamScore(h.greenPlayers,  'green',  teamColorsPublic.green,  'Verde'),
         hasBlack ? makeTeamScore(h.blackPlayers, 'black', teamColorsPublic.black, 'Negru') : '',
     ].filter(Boolean).join('<div style="height:1px;background:#262f3f;margin:1px 0;"></div>');
-    const mvpWinner = computeSessionMvpWinner([h]); // override-aware — la 2 echipe, goluri+minute e echivalent cu goluri (minute egale), dar respectă suprascrierea manuală
+    const mvpWinner = computeSessionMvpWinner([h]); // Aceeași formulă MVP statistic, cu prioritate pentru alegerea manuală.
     const hattrick = showHattrick && mvpWinner && mvpWinner.goals >= 3;
     // Mod 2 echipe (showHattrick=false): fără mențiunea/logica de hat-trick —
     // doar un ⭐ MVP simplu. Afișăm goluri · assist · min, la fel ca la
     // sesiunile 3 echipe (vezi renderSessionCard), nu doar golurile simplu.
     const topScorerHTML = mvpWinner
-        ? `<div class="mc-badge" style="background:${hattrick?'rgba(167,139,250,.1)':'rgba(52,211,153,.1)'};border:1px solid ${hattrick?'rgba(167,139,250,.35)':'rgba(52,211,153,.3)'};color:${hattrick?'#a78bfa':'#34d399'};">${hattrick?'🎩 Hattrick':'⭐ MVP'}: <b class="${isCurrentUser(mvpWinner.name)?'um-name':''}">${mvpWinner.name}</b> (${mvpWinner.goals} gol${mvpWinner.goals!==1?'uri':''} · ${mvpWinner.assists||0} assist · ${mvpWinner.minutes} min)${hattrick?' <span style="color:#a78bfa;font-weight:700;">HATTRICK!</span>':''}</div>`
+        ? `<div class="mc-badge" style="background:${hattrick?'rgba(167,139,250,.1)':'rgba(52,211,153,.1)'};border:1px solid ${hattrick?'rgba(167,139,250,.35)':'rgba(52,211,153,.3)'};color:${hattrick?'#a78bfa':'#34d399'};">⭐ MVP: <b class="${isCurrentUser(mvpWinner.name)?'um-name':''}">${mvpWinner.name}</b> (${mvpWinner.goals} gol${mvpWinner.goals!==1?'uri':''} · ${mvpWinner.assists||0} assist · ${mvpWinner.minutes} min · ${matchMvpScoreLabel(mvpWinner)})${hattrick?' <span style="color:#a78bfa;font-weight:700;">HATTRICK!</span>':''}</div>`
         : '';
     const potmHTML = h.potmWinnerName
         ? `<div class="mc-badge" style="background:rgba(255,210,63,.12);border:1px solid rgba(255,210,63,.4);color:#eab308;">⭐ POTM: <b class="${isCurrentUser(h.potmWinnerName)?'um-name':''}">${h.potmWinnerName}</b>${h.potmSource==='voted' ? ` <span style="color:#8b96a8;font-weight:400;">(${(h.potmVoteCounts[String(h.potmWinnerId)]||0)} voturi)</span>` : ` <span style="color:#8b96a8;font-weight:400;">(setat manual)</span>`}</div>`
@@ -1874,7 +1887,7 @@ function renderSessionCard(rows){
             ${iPlayedSession ? `<span class="um-badge">📍 Joci în acest meci</span>` : ''}
             <div class="mc-standing">${standingHTML}</div>
             <div class="mc-badges">
-                ${sessionTop ? `<div class="mc-badge" style="background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.3);color:#34d399;">⭐ MVP: <span class="${isCurrentUser(sessionTop.name)?'um-name':''}">${sessionTop.name}</span> (${sessionTop.goals} goluri · ${sessionTop.assists||0} assist · ${sessionTop.minutes} min)</div>` : ''}
+                ${sessionTop ? `<div class="mc-badge" style="background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.3);color:#34d399;">⭐ MVP: <span class="${isCurrentUser(sessionTop.name)?'um-name':''}">${sessionTop.name}</span> (${sessionTop.goals} goluri · ${sessionTop.assists||0} assist · ${sessionTop.minutes} min · ${matchMvpScoreLabel(sessionTop)})</div>` : ''}
                 ${sessionPotmPlayer ? `<div class="mc-badge" style="background:rgba(255,210,63,.12);border:1px solid rgba(255,210,63,.4);color:#eab308;">⭐ POTM: <span class="${isCurrentUser(sessionPotmPlayer.name)?'um-name':''}">${sessionPotmPlayer.name}</span>${sessionPotmSource==='voted'?` <span style="font-weight:400;">(${sessionPotmVotes[String(sessionPotmWinnerId)]||0} voturi)</span>`:' <span style="font-weight:400;">(manual)</span>'}</div>` : ''}
                 ${sessionPenTop ? `<div class="mc-badge" style="background:rgba(139,150,168,.1);border:1px solid rgba(139,150,168,.3);color:#8b96a8;">🥅 Penalty: <span class="${isCurrentUser(sessionPenTop.name)?'um-name':''}">${sessionPenTop.name}</span> (${sessionPenTop.goals})</div>` : ''}
             </div>
@@ -2177,20 +2190,21 @@ function buildMatchStatsTabHtml(h, hasRounds, sessionRows){
     const tally = {};
     const ensure = n => tally[n] || (tally[n] = {goals:0, assists:0});
     rows.forEach(r => {
-        Object.entries(r.playerGoals||{}).forEach(([n,g])=>{ ensure(n).goals += g; });
-        Object.entries(r.playerAssists||{}).forEach(([n,a])=>{ ensure(n).assists += a; });
+        Object.entries(r.playerGoals||{}).forEach(([n,g])=>{ ensure(n).goals += (Number(g)||0); });
+        Object.entries(r.playerAssists||{}).forEach(([n,a])=>{ ensure(n).assists += (Number(a)||0); });
     });
-    const contribRows = Object.entries(tally).map(([name,v])=>({name, ...v, total:v.goals+v.assists})).sort((a,b)=>b.total-a.total);
-    const maxContrib = contribRows.length ? Math.max(...contribRows.map(r=>r.total),1) : 1;
+    const contribRows = Object.entries(tally).map(([name,v])=>({name, ...v, score:matchMvpScore(v.goals,v.assists)})).sort(compareMatchMvp);
+    const maxContrib = contribRows.length ? Math.max(...contribRows.map(r=>r.score),1) : 1;
     const contribHtml = contribRows.length ? `<div>
-        <div style="font-size:.62rem;text-transform:uppercase;letter-spacing:1px;color:#8b96a8;margin-bottom:8px;">⚽ Goluri + assisturi${hasRounds?' — toată sesiunea':''}</div>
+        <div style="font-size:.62rem;text-transform:uppercase;letter-spacing:1px;color:#8b96a8;margin-bottom:8px;">⚽ Contribuție ofensivă · puncte MVP${hasRounds?' — toate meciurile întâlnirii':''}</div>
+        <div style="font-size:.68rem;color:#8b96a8;margin-bottom:8px;">Gol = 2 pct · Assist = 1 pct · Fără lovituri de departajare</div>
         ${contribRows.map(r=>{
-            const pct = Math.round((r.total/maxContrib)*100);
+            const pct = Math.round((r.score/maxContrib)*100);
             const iAmThis = isCurrentUser(r.name);
             return `<div style="margin-bottom:8px;padding:${iAmThis?'4px 6px':'0'};" class="${iAmThis?'um-row':''}">
                 <div style="display:flex;justify-content:space-between;font-size:.74rem;margin-bottom:3px;">
                     <span style="font-weight:700;color:#f3f6fa;" class="${iAmThis?'um-name':''}">${escapeHtml(r.name)}${iAmThis?' 📍':''}</span>
-                    <span style="color:#8b96a8;">${r.goals>0?`⚽${r.goals>1?'×'+r.goals:''} `:''}${r.assists>0?`🅰️${r.assists>1?'×'+r.assists:''}`:''}</span>
+                    <span style="color:#8b96a8;">${r.goals>0?`⚽${r.goals>1?'×'+r.goals:''} `:''}${r.assists>0?`🅰️${r.assists>1?'×'+r.assists:''}`:''} · <b>${r.score} pct</b></span>
                 </div>
                 <div style="background:#141a24;border-radius:6px;height:7px;overflow:hidden;"><div style="width:${pct}%;height:100%;background:${iAmThis?'#93b4ff':'#5b7fff'};"></div></div>
             </div>`;
@@ -2246,7 +2260,7 @@ function renderMatchDetailScreen(dbId){
         <div class="md-badge-body">
             <div class="md-badge-lbl">MVP ${hasRounds?'Sesiune':'Meci'}</div>
             <div class="md-badge-name${isCurrentUser(mvp.name)?' um-name':''}">${escapeHtml(mvp.name)}${isCurrentUser(mvp.name)?' 📍':''}</div>
-            <div class="md-badge-sub">⚽${mvp.goals} · 🅰️${mvp.assists} · ⏱${mvp.minutes} min</div>
+            <div class="md-badge-sub">⚽${mvp.goals} · 🅰️${mvp.assists} · ⏱${mvp.minutes} min · ${matchMvpScoreLabel(mvp)}</div>
         </div>
     </div>` : '';
     const potmBadgeHtml = potmName ? `<div class="md-badge md-badge--potm">
@@ -2411,7 +2425,7 @@ function buildShareCardHtml(h){
                 <tbody>${tableRows}</tbody>
             </table>
             <div class="msc-section-title">Repere</div>
-            ${mvp ? `<div class="msc-highlight"><span class="msc-highlight-icon">👑</span><div><div class="msc-highlight-lbl">MVP Sesiune</div><div class="msc-highlight-name">${escapeHtml(mvp.name)}</div><div class="msc-highlight-sub">${mvp.goals} goluri · ${mvp.assists} assist · ${mvp.minutes} min</div></div></div>` : ''}
+            ${mvp ? `<div class="msc-highlight"><span class="msc-highlight-icon">👑</span><div><div class="msc-highlight-lbl">MVP Sesiune</div><div class="msc-highlight-name">${escapeHtml(mvp.name)}</div><div class="msc-highlight-sub">${mvp.goals} goluri · ${mvp.assists} assist · ${mvp.minutes} min · ${matchMvpScoreLabel(mvp)}</div></div></div>` : ''}
             ${potmPlayer ? `<div class="msc-highlight"><span class="msc-highlight-icon">⭐</span><div><div class="msc-highlight-lbl">POTM</div><div class="msc-highlight-name">${escapeHtml(potmPlayer.name)}</div><div class="msc-highlight-sub">${potmSource==='voted' ? (potmVotes[String(potmId)]||0)+' voturi' : 'setat manual'}</div></div></div>` : ''}
             ${hattricks.length ? `<div class="msc-highlight"><span class="msc-highlight-icon">🎩</span><div><div class="msc-highlight-lbl">Hat-trick</div><div class="msc-highlight-name">${hattricks.map(([n,g])=>`${escapeHtml(n)} (${g})`).join(', ')}</div></div></div>`
                 : (topScorers.length ? `<div class="msc-highlight"><span class="msc-highlight-icon">⚽</span><div><div class="msc-highlight-lbl">Golgheteri</div><div class="msc-highlight-name" style="font-size:.86rem;">${topScorers.map(([n,g])=>`${escapeHtml(n)} (${g})`).join(', ')}</div></div></div>` : '')}
@@ -2445,7 +2459,7 @@ function buildShareCardHtml(h){
         <div class="msc-score-big" style="color:${winColor};">${escapeHtml(getOrderedScoreStr(h))}</div>
         <div style="text-align:center;font-size:.8rem;color:#8b96a8;margin-bottom:16px;">${isDrawResult(h) ? '🤝 S-a terminat la egalitate' : '🏆 '+escapeHtml(h.winner)+' a câștigat'}</div>
         ${topScorers.length ? `<div class="msc-section-title">Golgheteri</div>${topScorers.map(([n,g])=>`<div class="msc-pair-row"><span>⚽ ${escapeHtml(n)}</span><span style="font-family:'Bebas Neue',sans-serif;">${g}</span></div>`).join('')}` : ''}
-        ${mvp ? `<div class="msc-highlight" style="margin-top:14px;"><span class="msc-highlight-icon">👑</span><div><div class="msc-highlight-lbl">MVP</div><div class="msc-highlight-name">${escapeHtml(mvp.name)}</div><div class="msc-highlight-sub">${mvp.goals} goluri · ${mvp.assists||0} assist · ${mvp.minutes} min</div></div></div>` : ''}
+        ${mvp ? `<div class="msc-highlight" style="margin-top:14px;"><span class="msc-highlight-icon">👑</span><div><div class="msc-highlight-lbl">MVP</div><div class="msc-highlight-name">${escapeHtml(mvp.name)}</div><div class="msc-highlight-sub">${mvp.goals} goluri · ${mvp.assists||0} assist · ${mvp.minutes} min · ${matchMvpScoreLabel(mvp)}</div></div></div>` : ''}
         ${potmName ? `<div class="msc-highlight"><span class="msc-highlight-icon">⭐</span><div><div class="msc-highlight-lbl">POTM</div><div class="msc-highlight-name">${escapeHtml(potmName)}</div></div></div>` : ''}
         <div class="msc-footer">Arena Friends FC · Bârlad &nbsp;·&nbsp; ${escapeHtml(dateStr)}</div>`;
 }
@@ -4078,7 +4092,7 @@ function showTrophyDetail(type){
         title = 'MVP — istoric'; emoji = '👑';
         rows = getPlayerMvpHistory(p.name).map(m => ({
             left: ppFormatDate(m.date),
-            right: `${m.goals} gol${m.goals!==1?'uri':''} · ${m.assists} assist${m.assists!==1?'uri':''}`,
+            right: `${m.goals} gol${m.goals!==1?'uri':''} · ${m.assists} assist${m.assists!==1?'uri':''} · ${matchMvpScoreLabel(m)}`,
         }));
     } else if (type === 'potm') {
         title = 'POTM — istoric'; emoji = '⭐';
@@ -5093,7 +5107,7 @@ async function loadAll(){
             // la golurile normale — nici în playerGoals, nici în teamGoals.
             const playerGoals = {};
             const playerPenaltyGoals = {};
-            const playerAssists = {}; // pentru MVP (goluri + asisturi + minute)
+            const playerAssists = {}; // pentru MVP (2 × goluri + assisturi)
             const playerConceded = {}; // goluri primite (per jucător, ca în app.js)
             goals.forEach(g=>{
                 if ((g.goals_conceded||0) > 0) playerConceded[g.player_name] = (playerConceded[g.player_name]||0) + g.goals_conceded;
