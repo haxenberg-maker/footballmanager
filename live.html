@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Live V7.8 · Arena Friends FC</title>
-<meta name="arena-live-build" content="20261202-v78">
+<title>Live V7.9 · Arena Friends FC</title>
+<meta name="arena-live-build" content="20261202-v79">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
@@ -670,7 +670,7 @@ body:not(.guest-mode) #roundSettingsLabel[hidden]{display:none!important;}
 </style>
 <style id="arena-v78-design">
 
-/* V7.8 – final layout. Base CSS and V7.4 engine are embedded in this HTML. */
+/* V7.9 – final layout. Base CSS and V7.4 engine are embedded in this HTML. */
 body{--b:#dce5e2;--ui-bg:#edf2f0;--ui-card:#fff;--ui-line:#d8e3df;--ui-text:#18332e;--ui-muted:#567069;--ui-primary:#146653;--ui-soft:#e7f1ed;--ui-danger:#a82c35;background:#edf2f0;color:#18332e;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
 body .hd{background:#123a38;color:#fff;box-shadow:none;border:0;gap:4px;padding:7px 10px;min-height:54px;}
 body .hd-logo{font:750 .91rem/1.1 system-ui;letter-spacing:0;white-space:nowrap;display:flex;align-items:center;gap:4px;}
@@ -721,7 +721,7 @@ body.guest-mode .log-panel,body.guest-mode .ture-section,body.guest-mode .waitin
 </style>
 
 <style id="arena-penalty-v78">
-/* V7.8 – dedicated shootout screen. Scoped to its own overlay. */
+/* V7.9 – dedicated shootout screen. Scoped to its own overlay. */
 body #penaltyOverlay{position:fixed;inset:0;z-index:680;background:#edf2f0;padding:0;overflow:hidden;}
 body #penaltyOverlay .penalty-box{width:100%;max-width:640px;height:100dvh;min-height:0;margin:0 auto;background:#edf2f0;display:flex;flex-direction:column;overflow:hidden;color:#18332e;}
 body #penaltyOverlay .penalty-hd{background:#123a38;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;}
@@ -772,12 +772,41 @@ body #ufOverlay #ufBtnPenalty{background:#146653!important;color:#fff!important;
 body #ufOverlay #ufBtnConfirm{width:100%;}
 @media(max-width:360px){body #penaltyOverlay .pen-action{min-width:59px;}body #penaltyOverlay .pen-player-row{gap:5px;padding:6px;}.pen78-top{padding-inline:8px;}body #penaltyOverlay .pen-roster{padding-inline:8px;}.pen78-score-number{font-size:2.1rem;}}
 @media(orientation:landscape) and (max-height:520px){body #penaltyOverlay .penalty-box{max-width:none;}body #penaltyOverlay .penalty-hd{padding-block:5px;}body #penaltyOverlay #penaltyContent{display:grid;grid-template-columns:minmax(205px,34%) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;}.pen78-top{grid-column:1;grid-row:1;overflow:auto;padding:6px 8px;}.pen78-scoreboard{padding:7px 4px;}.pen78-score-number{font-size:1.75rem;}.pen78-tabs{gap:4px;margin:5px 0;}.pen78-tab{min-height:40px;}body #penaltyOverlay .pen-roster{grid-column:2;grid-row:1;}body #penaltyOverlay .pen-footer{grid-column:1 / 3;grid-row:2;padding:6px 12px;gap:4px;}body #penaltyOverlay .pen-player-row{min-height:55px;}}
+
+/* V7.9: two simultaneous teams, direct symbol-only controls. */
+body #penaltyOverlay #penaltyContent{display:flex;flex-direction:column;gap:0;min-height:0;}
+body #penaltyOverlay .penalty-hd{padding:9px 12px;}
+body #penaltyOverlay .penalty-hd-sub{margin-top:2px;}
+body #penaltyOverlay .pen78-top{padding:7px 8px 5px;flex-shrink:0;}
+body #penaltyOverlay .pen78-scoreboard{padding:7px 4px;gap:2px;border-radius:10px;}
+body #penaltyOverlay .pen78-score-side{gap:2px;}
+body #penaltyOverlay .pen78-score-number{font-size:2rem;}
+body #penaltyOverlay .pen78-marks{min-height:15px;max-height:34px;}
+body #penaltyOverlay .pen-roster.pen79-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:6px;min-height:0;padding:2px 8px 6px;flex:1;overflow-y:auto;overflow-x:hidden;}
+body #penaltyOverlay .pen79-column{display:flex;flex-direction:column;min-width:0;gap:4px;}
+body #penaltyOverlay .pen-player-row{display:flex;align-items:center;gap:3px;min-height:54px;min-width:0;margin:0;padding:4px;border-radius:7px;}
+body #penaltyOverlay .pen-player-info{min-width:0;gap:2px;}
+body #penaltyOverlay .pen-player-info strong{font:650 .78rem/1.18 system-ui;overflow-wrap:anywhere;}
+body #penaltyOverlay .pen78-personal{min-height:0;gap:2px;}
+body #penaltyOverlay .pen78-personal:empty{display:none;}
+body #penaltyOverlay .pen78-personal .pen78-mark{width:14px;height:14px;font-size:.62rem;}
+body #penaltyOverlay .pen79-actions{display:flex;gap:3px;flex-shrink:0;align-items:center;}
+body #penaltyOverlay .pen-action{width:40px;min-width:40px;height:44px;min-height:44px;padding:0;border-radius:6px;font:750 1.25rem/1 system-ui;}
+body #penaltyOverlay .pen-action:active{filter:brightness(.91);transform:scale(.97);}
+body #penaltyOverlay .pen79-keeper-row{border-style:dashed;background:#f7faf8;margin-top:3px;}
+body #penaltyOverlay .pen78-keeper{font:600 .61rem system-ui;}
+body #penaltyOverlay .pen-footer{padding:6px 8px max(7px,env(safe-area-inset-bottom));gap:4px;}
+body #penaltyOverlay .pen-footer-actions button{min-height:44px;}
+@media(max-width:360px){body #penaltyOverlay .pen-action{width:33px;min-width:33px;}body #penaltyOverlay .pen-player-info strong{font-size:.72rem;}body #penaltyOverlay .pen-roster.pen79-split{gap:4px;padding-inline:5px;}body #penaltyOverlay .pen-player-row{padding:3px;gap:2px;}}
+@media(min-width:480px){body #penaltyOverlay .pen-action{width:44px;min-width:44px;}body #penaltyOverlay .pen-player-info strong{font-size:.86rem;}}
+@media(orientation:landscape) and (max-height:520px){body #penaltyOverlay .penalty-box{max-width:none;}body #penaltyOverlay #penaltyContent{display:grid;grid-template-columns:minmax(180px,26%) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;}body #penaltyOverlay .pen78-top{grid-column:1;grid-row:1;overflow:auto;}body #penaltyOverlay .pen-roster.pen79-split{grid-column:2;grid-row:1;}body #penaltyOverlay .pen-footer{grid-column:1 / 3;grid-row:2;grid-template-columns:1fr 1.3fr;align-items:center;}body #penaltyOverlay .pen-footer-actions{grid-column:2;grid-row:1 / 3;}body #penaltyOverlay .pen78-score-number{font-size:1.75rem;}}
+
 </style>
 </head>
 <body class="guest-mode">
 
 <div class="hd">
-  <div class="hd-logo">⚽ Arena FC <small class="build-tag" title="Build 20261202-v78">V7.8</small></div>
+  <div class="hd-logo">⚽ Arena FC <small class="build-tag" title="Build 20261202-v79">V7.9</small></div>
   <div class="hd-right">
     <div class="live-pill"><span class="live-dot"></span><span class="live-lbl">Live</span></div>
     <div class="conn-pill ok" id="connPill" title="Stare conexiune"><span class="conn-dot"></span><span id="connLbl">Online</span></div>
@@ -795,7 +824,7 @@ body #ufOverlay #ufBtnConfirm{width:100%;}
 <!-- Meniu Setări Admin (popover) — grupează tot ce era înainte împrăștiat în header -->
 <div class="admin-menu-overlay" id="adminMenuOverlay" onclick="if(event.target===this)closeAdminMenu()">
   <div class="admin-menu-box" id="adminMenuBox">
-    <div class="am-hd settings-head"><span>⚙️ Setări Live <small class="settings-version">V7.8</small></span><button type="button" class="settings-close" aria-label="Închide setările" onclick="closeAdminMenu()">✕</button></div>
+    <div class="am-hd settings-head"><span>⚙️ Setări Live <small class="settings-version">V7.9</small></span><button type="button" class="settings-close" aria-label="Închide setările" onclick="closeAdminMenu()">✕</button></div>
 
     <div class="am-group-lbl" id="roundSettingsLabel">Reguli de joc</div>
     <div id="belowTeamsBar" style="display:none;">
@@ -842,7 +871,7 @@ body #ufOverlay #ufBtnConfirm{width:100%;}
     <button class="am-item danger" onclick="closeAdminMenu();confirmReset();">↺ Resetează Meciul</button>
 
     <button class="am-item" onclick="closeAdminMenu();logoutAdmin()">Ieși din cont</button>
-    <button class="am-close" onclick="closeAdminMenu()">Închide</button><div class="settings-build">Arena Live · V7.8 · 20261202-v78</div>
+    <button class="am-close" onclick="closeAdminMenu()">Închide</button><div class="settings-build">Arena Live · V7.9 · 20261202-v79</div>
   </div>
 </div>
 
@@ -1097,7 +1126,7 @@ async function tryAutoAuth() {
 // Care meci programat (slot 1/2 din next_match) a fost lansat — vine din Start Meci (index)
 const NM_SLOT = parseInt(new URLSearchParams(location.search).get('nm') || localStorage.getItem('live_nm_slot') || '1', 10) === 2 ? 2 : 1;
 const SLOT = NM_SLOT; // fiecare meci live = un slot separat (live_state.id, live_goals.slot, live_rounds.slot)
-document.title = 'Live V7.8 · Meci ' + SLOT + ' · Arena Friends FC';
+document.title = 'Live V7.9 · Meci ' + SLOT + ' · Arena Friends FC';
 { const _sb = document.getElementById('slotBadge'); if (_sb) _sb.textContent = 'MECI ' + SLOT; }
 let players    = [];
 let goals      = [];
@@ -3450,12 +3479,10 @@ function subscribe() {
 // ── Penalty – tap simplu ─────────────────────────────────────────
 let penState = null;
 
-let penaltyViewTeam = 'orange';
 function openPenalty() {
     if (!v7Guard() || v7Draft || !liveState?.three_team_mode) return;
     if (penState) return;
     closeAdminMenu();
-    penaltyViewTeam = 'orange';
     penState = { shots: [] };
     document.getElementById('penaltyOverlay').classList.add('show');
     renderPenalty();
@@ -3476,7 +3503,6 @@ function renderPenalty() {
     const oldScroll = content.querySelector('.pen-roster')?.scrollTop || 0;
     const shots = penState.shots;
     const teams = ['orange','green'].map(key=>({key,name:getTeamName(key),hex:getTeamHex(key),players:players.filter(p=>p.status===key),shots:shots.filter(s=>s.team===key)}));
-    const selected = teams.find(t=>t.key===penaltyViewTeam) || teams[0];
     const make = (tag, cls, value) => {const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
     const button = (cls,label,action) => {const e=make('button',cls,label);e.type='button';e.addEventListener('click',action);return e;};
     const countGoals = t=>t.shots.filter(s=>s.state==='goal').length;
@@ -3488,31 +3514,40 @@ function renderPenalty() {
         side.append(make('span','pen78-score-name',t.name),make('strong','pen78-score-number',String(countGoals(t))),make('span','pen78-count',`${t.shots.length} ${t.shots.length===1?'execuție':'execuții'}`));
         const marks=make('div','pen78-marks');for(const shot of t.shots)marks.append(mark(shot));side.append(marks);board.append(side);
     }
-    const tabs=make('div','pen78-tabs');tabs.setAttribute('aria-label','Alege echipa executantului');
-    for(const t of teams){
-        const tab=button('pen78-tab','',()=>{penaltyViewTeam=t.key;renderPenalty();content.querySelector('.pen-roster').scrollTop=0;});
-        tab.setAttribute('aria-pressed',String(t.key===selected.key));tab.style.setProperty('--team',t.hex);tab.append(make('span','pen78-tab-dot'),make('span','',t.name));tabs.append(tab);
+    top.append(board);
+    const roster=make('div','pen-roster pen79-split');
+    // Keep the existing roster and action handlers; only the display order changes.
+    const keeper=p=>Boolean(v7FixedGKSlot(p.id));
+    for (const t of teams) {
+        const column=make('section','pen79-column');
+        column.setAttribute('aria-label',t.name+' · Executanți');
+        const ordered=[...t.players.filter(p=>!keeper(p)),...t.players.filter(keeper)];
+        for (const p of ordered) {
+            const fixed=keeper(p), row=make('div','pen-player-row'+(fixed?' pen79-keeper-row':''));
+            const info=make('div','pen-player-info');
+            info.append(make('strong','',p.name));
+            const individual=t.shots.filter(s=>s.playerName===p.name), attempts=make('div','pen78-personal');
+            if(fixed) attempts.append(make('span','pen78-keeper','🧤 FIX'));
+            for(const shot of individual) attempts.append(mark(shot));
+            info.append(attempts);
+            const actions=make('div','pen79-actions');
+            const goal=button('pen-action pen-goal','✓',()=>penShot(t.key,p.name,'goal'));
+            goal.setAttribute('aria-label','Gol penalty '+p.name);goal.title='Gol';
+            const miss=button('pen-action pen-miss','×',()=>penShot(t.key,p.name,'miss'));
+            miss.setAttribute('aria-label','Penalty ratat '+p.name);miss.title='Ratat';
+            actions.append(goal,miss);row.append(info,actions);column.append(row);
+        }
+        if(!ordered.length)column.append(make('p','pen78-label','Niciun jucător.'));
+        roster.append(column);
     }
-    top.append(board,tabs,make('div','pen78-label','Alege echipa, apoi apasă Gol sau Ratat în dreptul jucătorului.'));
-    const roster=make('div','pen-roster');const listHead=make('div','pen78-list-head');listHead.style.color=selected.hex;listHead.append(make('span','',selected.name+' · Executanți'),make('span','',String(selected.players.length)));roster.append(listHead);
-    for(const p of selected.players){
-        const row=make('div','pen-player-row'),info=make('div','pen-player-info');info.append(make('strong','',p.name));
-        if(v7FixedGKSlot(p.id))info.append(make('span','pen78-keeper','🧤 Portar fix'));
-        const individual=selected.shots.filter(s=>s.playerName===p.name), attempts=make('div','pen78-personal');
-        if(individual.length)for(const shot of individual)attempts.append(mark(shot));else attempts.textContent='Nicio execuție';info.append(attempts);
-        const goal=button('pen-action pen-goal','',()=>penShot(selected.key,p.name,'goal'));goal.append(make('span','pen78-action-icon','✓'),make('span','','Gol'));goal.setAttribute('aria-label','Gol penalty '+p.name);
-        const miss=button('pen-action pen-miss','',()=>penShot(selected.key,p.name,'miss'));miss.append(make('span','pen78-action-icon','×'),make('span','','Ratat'));miss.setAttribute('aria-label','Penalty ratat '+p.name);
-        row.append(info,goal,miss);roster.append(row);
-    }
-    if(!selected.players.length)roster.append(make('p','pen78-label','Niciun jucător.'));
     const foot=make('div','pen-footer'),last=shots[shots.length-1],o=countGoals(teams[0]),g=countGoals(teams[1]);
     foot.append(make('div','pen-last',last?`Ultima execuție: ${last.playerName} · ${last.state==='goal'?'Gol':'Ratat'}`:'Nicio execuție înregistrată'));
     const status=make('div','pen78-status'+(o!==g?' leader':''),!shots.length?'Înregistrează prima execuție.':o===g?'Scor egal · continuă execuțiile.':`${o>g?teams[0].name:teams[1].name} conduce · ${o}–${g}`);foot.append(status);
-    const undo=button('pen-secondary','↶ Anulează ultima',undoPenShot);undo.disabled=!shots.length;
+    const undo=button('pen-secondary','↶ Anulează',undoPenShot);undo.disabled=!shots.length;
     const submit=button('pen-primary','Confirmă rezultatul',confirmPenalty);submit.disabled=!shots.length||o===g;
     const controls=make('div','pen-footer-actions');controls.append(undo,submit);foot.append(controls);
     content.replaceChildren(top,roster,foot);roster.scrollTop=oldScroll;
-    document.getElementById('penSubtitle').textContent='Lovituri de departajare · Scor separat de meci';
+    document.getElementById('penSubtitle').textContent='✓ Gol · × Ratat';
 }
 
 function penShot(team, playerName, state) {
@@ -3654,7 +3689,7 @@ async function init() {
 
     // Update URL/title with match ID
     if (matchParam) {
-        document.title = 'Live V7.8 · Arena FC';
+        document.title = 'Live V7.9 · Arena FC';
         if (!window.location.search.includes('match=')) {
             window.history.replaceState({}, '', window.location.pathname + '?match=' + encodeURIComponent(matchParam) + '&nm=' + SLOT);
         }
@@ -3677,11 +3712,11 @@ init().catch(e=>{console.error(e);showToast('Nu s-au putut încărca datele Live
 </script>
 
 <!-- ── Penalty Shootout Overlay ────────────────────────────────── -->
-<div class="penalty-overlay" id="penaltyOverlay" role="dialog" aria-modal="true" aria-label="Lovituri de departajare V7.8">
+<div class="penalty-overlay" id="penaltyOverlay" role="dialog" aria-modal="true" aria-label="Lovituri de departajare V7.9">
   <div class="penalty-box">
     <div class="penalty-hd">
       <div>
-        <div class="penalty-hd-title">🥅 Penalty-uri <small class="pen78-version">V7.8</small></div>
+        <div class="penalty-hd-title">🥅 Penalty-uri <small class="pen78-version">V7.9</small></div>
         <div class="penalty-hd-sub" id="penSubtitle">Selecție lovitori</div>
       </div>
       <button class="pen-close" onclick="requestClosePenalty()" aria-label="Închide penalty-uri">✕</button>
