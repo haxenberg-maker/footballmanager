@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261202a';
+const APP_VERSION = '20261202v8';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -1594,7 +1594,7 @@ function render(){
                 </div>`;
             if(admin){
                 card.querySelector('.fifa-card-body')?.classList.add('has-move-btn');
-                const move=document.createElement('button');move.type='button';move.className='move-btn';move.textContent='↔ Mută';move.title='Mută '+p.name;move.setAttribute('aria-label','Mută '+p.name);move.disabled=!!window._isLive;move.onclick=e=>{e.stopPropagation();openMoveSheet(p.id);};card.append(move);
+                const move=document.createElement('button');move.type='button';move.className='move-btn';move.textContent='↔';move.title='Mută '+p.name;move.setAttribute('aria-label','Mută '+p.name);move.disabled=!!window._isLive;move.onclick=e=>{e.stopPropagation();openMoveSheet(p.id);};card.append(move);
             }
             const container = document.getElementById(`list-${team}`);
             if(container) container.appendChild(card);
@@ -1615,6 +1615,7 @@ function render(){
     applyDashSpeedVisibility();
     applyDashAttrsVisibility();
     renderLiveBalanceQuality();
+    if(typeof v8RefreshUI==='function')v8RefreshUI();
 }
 
 function analyzeTeamBalance(teamPlayers){
@@ -2467,21 +2468,14 @@ function renderLobby(){
         const info=document.createElement('div');info.className='arena-player-info';
         const name=document.createElement('span');name.className='chip-name';name.textContent=p.name;
         const meta=document.createElement('small');meta.textContent='Rating '+getGeneralAvg(p).toFixed(1)+(showStats?' · '+recentCount+'/'+recentTotal+' recente':'');
-        info.append(name,meta);chip.append(info);if(isAdmin())info.onclick=()=>{if(!status.disabled)status.click();};
-        const status=document.createElement('button');status.type='button';status.className='arena-presence-state '+state;status.textContent=confirmed?'✓ Prezent':absent?'✕ Absent':'— Așteaptă';status.setAttribute('aria-label',p.name+': '+status.textContent+'; schimbă prezența');status.disabled=!isAdmin()||arenaAttendanceBusy||!!window._isLive;status.onclick=()=>toggleLobbyPresence(p.id);chip.append(status);
-        if (isAdmin()) {
-            const editBtn = document.createElement('button');
-            editBtn.type = 'button';
-            editBtn.className = 'lobby-player-edit';
-            editBtn.title = `Editează ${p.name}`;
-            editBtn.setAttribute('aria-label', `Editează ${p.name}`);
-            editBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3a2.1 2.1 0 0 1 3 3L8 17l-4 1 1-4Z"/><path d="m14 5 3 3"/><path d="M4 21h16"/></svg>';
-            editBtn.onclick = (event) => {
-                event.stopPropagation();
-                if (isAdmin()) openModal(p.id);
-            };
-            chip.appendChild(editBtn);
-        }
+        const avatar=document.createElement('span');avatar.className='v8-avatar';avatar.textContent=p.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();avatar.setAttribute('aria-hidden','true');chip.append(avatar);
+        meta.textContent=(getPlayerPrimaryPos(p)||'Jucător')+' · '+(confirmed?'Prezent':absent?'Absent':'În așteptare');
+        info.append(name,meta);chip.append(info);info.onclick=()=>openModal(p.id);info.tabIndex=0;info.setAttribute('role','button');info.setAttribute('aria-label','Profil '+p.name);info.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openModal(p.id);}};
+        const statusBox=document.createElement('div');statusBox.className='v8-attendance-actions';
+        if(isAdmin())for(const [target,sign,label] of [['confirmed','✓','Prezent'],['absent','×','Absent']]){
+            const status=document.createElement('button');status.type='button';status.className='arena-presence-state v8-attend '+target;status.textContent=sign;status.setAttribute('aria-label',p.name+' · '+label);status.title=label;status.setAttribute('aria-pressed',String(state===target));status.disabled=arenaAttendanceBusy||!!window._isLive;status.onclick=()=>toggleLobbyPresence(p.id,state===target?'pending':target);statusBox.append(status);
+        }else{const stateLabel=document.createElement('span');stateLabel.className='v8-read-state '+state;stateLabel.textContent=confirmed?'✓':absent?'×':'—';stateLabel.title=meta.textContent;statusBox.append(stateLabel);}
+        chip.append(statusBox);
         container.appendChild(chip);
     });
 
@@ -2509,7 +2503,7 @@ function renderLobby(){
     console.log(`🟡 Prezență lobby (fereastră=${RECENT_WINDOW}): showStats=${showStats} (recentTotal=${recentTotal}) · elite=${eliteCount} · high=${highCount} · mid=${midCount} · low=${lowCount}`);
 }
 
-async function toggleLobbyPresence(playerId){
+async function toggleLobbyPresence(playerId,targetState){
     if(!isAdmin()){showToast('⚠️ Doar administratorul poate modifica lista.');return;}
     if(window._isLive){showToast('⚠️ Meciul este live.');return;}
     if(arenaAttendanceBusy||arenaMoveBusy||!arenaSyncReady())return;
@@ -2517,13 +2511,21 @@ async function toggleLobbyPresence(playerId){
     const before={confirmed:[...nm.confirmedIds],absent:[...(nm.absentIds||[])],status:p.status};
     const ids=nm.confirmedIds,abs=nm.absentIds||(nm.absentIds=[]);
     const inConf=ids.indexOf(playerId),inAbs=abs.indexOf(playerId);
-    if(inConf===-1&&inAbs===-1){ids.push(playerId);if(p.status==='active')p.status='bench';}
-    else if(inConf!==-1){ids.splice(inConf,1);abs.push(playerId);if(p.status==='bench')p.status='active';}
-    else abs.splice(inAbs,1);
+    if(['confirmed','absent','pending'].includes(targetState)){
+        const prior=inConf!==-1?'confirmed':inAbs!==-1?'absent':'pending';
+        if(prior===targetState)return;
+        if(inConf!==-1)ids.splice(inConf,1);if(inAbs!==-1)abs.splice(inAbs,1);
+        if(targetState==='confirmed'){ids.push(playerId);if(p.status==='active')p.status='bench';}
+        else if(targetState==='absent'){abs.push(playerId);p.status='active';}
+        else if(inConf!==-1)p.status='active';
+    }else{
+        if(inConf===-1&&inAbs===-1){ids.push(playerId);if(p.status==='active')p.status='bench';}
+        else if(inConf!==-1){ids.splice(inConf,1);abs.push(playerId);p.status='active';}
+        else abs.splice(inAbs,1);
+    }
     arenaAttendanceBusy=true;let statusSaved=false;
     try{
         renderLobby();
-        if(inConf!==-1)p.status='active';
         if(p.status!==before.status){const {error}=await sb.from('players').update({status:p.status}).eq('id',p.id);if(error)throw error;statusSaved=true;}
         await dbSaveNextMatch(slot);
         await arenaSyncBoard();
@@ -7001,7 +7003,7 @@ let arenaSyncAvailable=false,arenaSyncVerified=false,arenaSyncPending=0,arenaSyn
 function arenaStableJson(x){return JSON.stringify(x,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);}
 function arenaApplyPlanning(){const p=db.nextMatch?.planning||{};teamFormat=[2,3,4].includes(p.format)?p.format:2;threeTeamMode=teamFormat>=3;startBenchChoice=p.startingBench||null;const mode=document.getElementById('arenaBalanceMode');if(mode)mode.value=['smart','roles','surprise','deep'].includes(p.mode)?p.mode:'smart';applyTeamFormatUI();}
 function arenaRestoreBoard(){const m=db.nextMatch;if(!m?.planning?.boardReady)return;const t=m.teams||{},abs=new Set((m.absentIds||[]).map(String)),confirmed=new Set((m.confirmedIds||[]).map(String));const map=new Map();for(const k of ['orange','green','bench','white','active'])for(const id of t[k]||[])map.set(String(id),k);for(const p of db.players){const id=String(p.id);p.status=abs.has(id)?'active':map.get(id)||(confirmed.has(id)?'bench':'active');}}
-function arenaSyncStatus(){const el=document.getElementById('arenaSyncStatus');if(!el)return;el.textContent=!arenaSyncAvailable?'Migrare SQL necesară':!arenaSyncVerified?'⚠ Configurație online neverificată':arenaSyncFailed?'⚠ Nesalvat pe server — reîncearcă':arenaSyncPending?'Se sincronizează…':db.nextMatch?.planning?'✓ Sincronizat pe dispozitive':'Configurare nouă / importă setările vechi';const retry=document.getElementById('arenaSyncRetry');if(retry)retry.hidden=!arenaSyncFailed;}
+function arenaSyncStatus(){const el=document.getElementById('arenaSyncStatus');if(!el)return;el.textContent=!arenaSyncAvailable?'Migrare SQL necesară':!arenaSyncVerified?'⚠ Configurație online neverificată':arenaSyncFailed?'⚠ Nesalvat pe server — reîncearcă':arenaSyncPending?'Se sincronizează…':db.nextMatch?.planning?'✓ Sincronizat pe dispozitive':'Configurare nouă / importă setările vechi';const retry=document.getElementById('arenaSyncRetry');if(retry)retry.hidden=!arenaSyncFailed;if(typeof v8RefreshUI==='function')v8RefreshUI();}
 function arenaSyncReady(){if(!arenaSyncAvailable||!arenaSyncVerified||arenaSyncPending||arenaSyncFailed){showToast('Așteaptă salvarea configurației sau folosește Reîncearcă. Verifică migrarea SQL.');return false;}return true;}
 function arenaSyncWrite(patch={},board=false,boardOverride=null){
  if(!isAdmin()||!arenaSyncAvailable)return Promise.reject(Error('Rulează sincronizare_v7_4.sql.'));
