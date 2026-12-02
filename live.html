@@ -643,7 +643,7 @@ body.has-bottom-bar{padding-bottom:80px;}
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="live-v7.js?v=20261130i"></script>
+<script src="live-v7.js?v=20261202a"></script>
 <script>
 const SB_URL = 'https://lfnumwbjikiyngdxsgrk.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxmbnVtd2JqaWtpeW5nZHhzZ3JrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDQ1MzEsImV4cCI6MjA5MDA4MDUzMX0.BrrmEHnOwa66hDqN-GhYCyqHqOqTAV7dswjcOVxx-wc';
@@ -1177,8 +1177,10 @@ function stopLocalTimerTick() {
 
 async function timerToggle() {
     if (!v7Guard() || v7Draft) return;
-    if (!liveState) return;
+    if (!liveState || isSaving || v7FixedMutation) return;
+    if(liveState.timer_status==='idle'&&!await v7EnsureStartRoster())return;
     const st = liveState.timer_status;
+    if(liveState.roster?.fixed_keepers&&!v7FixedGKValid())return showToast('Portarii ficși sunt invalizi. Verifică lotul înainte de start.');
     if (st === 'idle' || st === 'paused') {
         // Start / resume
         const patch = {
@@ -1480,7 +1482,7 @@ async function checkGoalRotation() {
 // ── Save round to DB (call BEFORE swapping) ───────────────────────
 // penaltyWinnerId = ID-ul echipei (team_a_id/team_b_id) care a câștigat la
 // lovituri de departajare — se completează DOAR când reason === 'penalty'.
-async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penaltyShots = null) {
+async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penaltyShots = null, buildOnly=false) {
     let colorMap = getColorMap();
     // SIGURANȚĂ: dacă slotul orange sau green nu are o identitate în color_map
     // chiar în momentul salvării turei, NU presupunem tăcut teamA/teamB (asta
@@ -1522,6 +1524,7 @@ async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penalty
     };
 
     if(v7FixedGK())roundData.fixed_keepers=v7FixedGKRound(roundData);
+    if(buildOnly)return roundData;
     let data = null;
     try {
         data = await withRetry(async () => {
@@ -1542,6 +1545,7 @@ async function saveRoundToDB(loserColor, reason, penaltyWinnerId = null, penalty
 async function doRotation(loserColor, reason, penaltyWinnerId = null, penaltyShots = null) {
     if (!v7Guard() || v7Draft) return;
     if (isSaving) return;
+    if(v7FixedGK())return v7AtomicFixedRotation(loserColor,reason,penaltyWinnerId,penaltyShots);
     isSaving = true;
 
     const bench  = players.filter(p => p.status === 'bench'&&!v7FixedGKSlot(p.id));
@@ -1637,6 +1641,7 @@ async function undoRotation(snap) {
     cancelRoundTimeout();
     try {
         // 1. Șterge tura salvată în DB
+        if(snap.fixedBefore)return await v7AtomicFixedUndo(snap);
         if (snap.roundId && !String(snap.roundId).startsWith('tmp_')) {
             await sb.from('live_rounds').delete().eq('id', snap.roundId);
         }
@@ -2983,6 +2988,7 @@ function subscribe() {
     sb.channel('live_state_rt')
         .on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_state',filter:'id=eq.'+SLOT}, payload => {
             const prev = liveState ? { ...liveState } : null;
+            if(v7FixedMutation)return;
             liveState = payload.new;
             applyRoster();
             render();
@@ -3000,6 +3006,7 @@ function subscribe() {
     // live_goals changes
     sb.channel('live_goals_rt')
         .on('postgres_changes',{event:'INSERT',schema:'public',table:'live_goals'}, p => {
+            if(v7FixedMutation)return;
             if ((p.new.slot||1) !== SLOT) return; // gol din celălalt meci
             if (!goals.some(g => g.id === p.new.id)) {
                 if (p.new.client_id && deadCids.has(p.new.client_id)) return; // gol anulat între timp

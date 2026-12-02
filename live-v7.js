@@ -45,3 +45,37 @@ function v7GoalById(id,team){const p=players.find(p=>String(p.id)===id&&p.status
 function v7Escape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function v7Minutes(){const times=new Map();const add=(names,seconds)=>{for(const n of new Set(names||[])){const key=v7PlayerRef(n)||n;const r=times.get(key)||{name:n,seconds:0};r.seconds+=Math.max(0,Number(seconds)||0);times.set(key,r);}};if(getThreeTeamMode()){for(const r of rounds){add(r.orange_players,r.duration_sec);add(r.green_players,r.duration_sec);}add(players.filter(p=>['orange','green'].includes(p.status)).map(p=>p.name),calcRoundElapsedSec(liveState));}else add(players.filter(p=>['orange','green'].includes(p.status)).map(p=>p.name),calcElapsedSec(liveState));return [...times.values()].sort((a,b)=>b.seconds-a.seconds);}
 function v7MinutesDialog(){const b=v7Dialog('Minute individuale');b.append(v7El('p','Estimare din componența turelor și timpul jucat. Schimbările din interiorul aceleiași ture nu sunt măsurate individual.'));for(const p of v7Minutes())b.append(v7El('p',p.name+' · '+fmtTimer(p.seconds)));}
+
+// V7.4 — tranzacție pentru rotație + undo, fără Operator Lock.
+let v7FixedMutation=false;
+function v7FixedGKValid(){const f=v7FixedGK();return !!f&&['orange','green'].every(k=>players.some(p=>String(p.id)===String(f[k])&&!p._temp));}
+async function v7AtomicFixedRotation(loserColor,reason,penaltyWinnerId=null,penaltyShots=null){
+ if(isSaving||v7FixedMutation||!v7Guard()||v7Draft)return;
+ if(!v7FixedGKValid()||!['orange','green'].includes(loserColor))return showToast('Portari ficși sau rotație invalidă.');
+ isSaving=true;v7FixedMutation=true;cancelRoundTimeout();
+ try{await flushGoalOutbox();if(_flushing||pendingGoals().length)throw Error('Goluri în curs de sincronizare.');
+  const expected={...getColorMap()};
+  if(!liveState.match_started_at){const r=structuredClone(liveState.roster),fixed=v7FixedGK(),keep=new Set([String(fixed.orange),String(fixed.green)]);const outgoing=(r[loserColor]||[]).filter(id=>!keep.has(String(id))),incoming=(r.bench||[]).filter(id=>!keep.has(String(id)));if(!outgoing.length||!incoming.length)throw Error('Echipe incomplete');r[loserColor]=[...incoming,fixed[loserColor]];r.bench=outgoing;await patchState({roster:r,color_map:{...expected,[loserColor]:expected.bench,bench:expected[loserColor]}});await loadAll();showToast('Ordinea echipelor schimbată înainte de start. Portarii rămân ficși.');return;}
+  const rd=await saveRoundToDB(loserColor,reason,penaltyWinnerId,penaltyShots,true);
+  const {data,error}=await sb.rpc('arena_fixed_rotate',{p_slot:SLOT,p_started:liveState.match_started_at,p_expected_map:expected,p_round:rd,p_loser:loserColor,p_round_start:Math.floor(calcElapsedSec(liveState))});if(error)throw error;
+  const saved=data.round;liveState=data.state;discardPendingGoals();goals=[];applyRoster();if(!rounds.some(r=>r.id===saved.id))rounds.push(saved);saveJournal();
+  await loadAll();lastAction={type:'rotation',label:'Ultima rotație: '+getTeamNameById(expected[loserColor])+' → bancă',undo:()=>undoRotation({roundId:saved.id,fixedBefore:data.before})};updateUniversalUndoBtn();showRotationToast(getTeamNameById(expected[loserColor])+' IESE · '+getTeamNameById(expected.bench)+' INTRĂ');
+ }catch(e){showToast('Rotație neconfirmată: '+e.message);try{await loadAll();}catch(_){} }
+ finally{v7FixedMutation=false;isSaving=false;scheduleRoundTimeout(liveState);}
+}
+async function v7AtomicFixedUndo(snap){if(isSaving||v7FixedMutation||!v7Guard())return;isSaving=true;v7FixedMutation=true;try{await flushGoalOutbox();if(_flushing||pendingGoals().length)throw Error('Goluri nesincronizate');const {error}=await sb.rpc('arena_fixed_undo',{p_slot:SLOT,p_started:liveState.match_started_at,p_round_id:String(snap.roundId),p_before:snap.fixedBefore});if(error)throw error;await loadAll();showToast('Rotație anulată. Portarii rămân la porțile lor.');}catch(e){showToast('Anulare neconfirmată: '+e.message);try{await loadAll();}catch(_){}}finally{v7FixedMutation=false;isSaving=false;scheduleRoundTimeout(liveState);}}
+
+// Before starting an idle match, verify the prepared roster against the server's planning.
+let v7CheckingStart=false;
+async function v7EnsureStartRoster(){if(v7CheckingStart)return false;v7CheckingStart=true;try{
+ const [{data:st,error:se},{data:nm,error:ne}]=await Promise.all([sb.from('live_state').select('*').eq('id',SLOT).single(),sb.from('next_match').select('*').eq('id',SLOT).single()]);if(se||ne)throw Error((se||ne).message);
+ if(st.timer_status!=='idle'){liveState=st;applyRoster();render();applyTimerUI(st);return false;}
+ const r=st.roster||{},p=nm.planning||{},f=r.fixed_keepers,ids=k=>(r[k]||[]).map(String),fix=new Set(f?[String(f.orange),String(f.green)]:[]),field=k=>ids(k).filter(x=>!fix.has(x)),setkey=x=>[...new Set(x.map(String))].sort().join(',');
+ if(!field('orange').length||!field('green').length||st.three_team_mode&&!field('bench').length)throw Error('Echipele nu sunt pregătite. Revino în Index și apasă Start Meci.');
+ if(p.format&&Number(p.format)!==(st.three_team_mode?3:2))throw Error('Formatul a fost modificat în Index. Pregătește din nou meciul.');
+ const required=p.format===3&&p.fixedKeepers?.enabled===true;if(required!==!!f)throw Error('Modul portarilor s-a schimbat. Pregătește din nou meciul din Index.');
+ if(f&&(fix.size!==2||String(f.orange)!==String(p.fixedKeepers.orange)||String(f.green)!==String(p.fixedKeepers.green)||!ids('orange').includes(String(f.orange))||!ids('green').includes(String(f.green))||ids('bench').some(x=>fix.has(x))))throw Error('Configurația portarilor nu coincide cu Index. Pregătește din nou meciul.');
+ if(p.boardReady&&nm.teams){const map=st.color_map||{},key={teamA:'orange',teamB:'green',teamC:'bench'};for(const k of (st.three_team_mode?['orange','green','bench']:['orange','green'])){const src=st.three_team_mode?key[map[k]]:k;if(!src||setkey(field(k))!==setkey((nm.teams[src]||[]).map(String).filter(id=>!fix.has(id))))throw Error('Lotul a fost modificat în Index. Pregătește din nou meciul.');}}
+ if(f&&(nm.match_date||(nm.confirmed_ids||[]).length)&&setkey([...ids('orange'),...ids('green'),...ids('bench')])!==setkey(nm.confirmed_ids||[]))throw Error('Prezența s-a schimbat. Verifică echipele și portarii din Index.');
+ liveState=st;applyRoster();if(f&&!v7FixedGKValid())throw Error('Unul dintre portari lipsește din lista de jucători. Reîncarcă Live.');render();return true;
+ }catch(e){showToast(e.message);return false;}finally{v7CheckingStart=false;}}
