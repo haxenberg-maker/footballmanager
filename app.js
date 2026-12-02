@@ -7,7 +7,7 @@ const ADMIN_EMAIL       = 'evoluttionofall@gmail.com';
 // din index.html. La fiecare modificare, actualizează AMBELE (aici + index.html) cu
 // aceeași valoare, ca să poți confirma din consolă (F12) exact ce build a încărcat
 // telefonul, fără să ghicești dacă a prins din cache versiunea veche.
-const APP_VERSION = '20261202v8';
+const APP_VERSION = '20261202v81';
 console.log(`%c⚽ app.js ${APP_VERSION} încărcat`, 'background:#1b7a43;color:#fff;font-weight:700;padding:3px 8px;border-radius:4px;');
 
 // ── Supabase Client ──
@@ -236,6 +236,8 @@ let milestonesVisible = localStorage.getItem('dash_milestones_visible') !== 'fal
 let speedVisible = localStorage.getItem('dash_speed_visible') !== 'false';
 // Atributele EA (PAC/SHO/PAS/DRI/DEF/PHY) pe cardurile mici — vizibile
 // implicit (cerute explicit), admin poate ascunde din buton dacă aglomerează.
+// V8.1: restore attributes once, then respect the user's explicit choice.
+if(localStorage.getItem('arena-index-attrs-v81')!=='1'){localStorage.setItem('dash_attrs_visible','true');localStorage.setItem('arena-index-attrs-v81','1');}
 let attrsVisible = localStorage.getItem('dash_attrs_visible') !== 'false';
 let pushPlayerName = localStorage.getItem('pushPlayerName') || null;
 
@@ -1531,9 +1533,9 @@ function render(){
             card.onclick=()=>openModal(p.id);
             // Drag only for admin
             if(admin){
-                card.draggable=window.matchMedia('(pointer:fine)').matches && !window._isLive;
-                card.ondragstart=e=>e.dataTransfer.setData("text",p.id);
-                card.style.cursor='grab';
+                card.draggable=arenaCanDrag();
+                card.ondragstart=e=>arenaDragStart(e,p.id);
+                card.ondragend=arenaDragEnd;
             }
             const form = getFormIndex(p);
             // Form dots: 5 slots, fill from left with actual results
@@ -1566,9 +1568,11 @@ function render(){
             // sau DIV/HAN/KIC/REF/POS/SPD la portari) — ascunde/arată cu
             // butonul 📊 din bara de sus (toggleDashAttrs).
             const eaCardMini = eaGetPlayerCard(p);
-            const eaMiniLabels = eaCardMini.isGk ? EA_GK_LABELS : EA_ATTR_LABELS;
-            const attrsRowHtml = `<div class="fifa-attrs-row" style="display:flex;gap:5px;flex-wrap:wrap;">
-                ${Object.keys(eaMiniLabels).map(k=>`<span style="font-size:.56rem;font-weight:700;color:${eaAttrColor(eaCardMini.attrs[k])};">${eaMiniLabels[k]} <span style="color:#3a2f1f;">${eaCardMini.attrs[k]}</span></span>`).join('')}
+            const eaMiniLabels = eaCardMini.isGk ? EA_GK_LABELS : {...EA_ATTR_LABELS,STA:'STA',WRK:'WRK',IQ:'IQ',TMW:'TMW'};
+            const miniValues = eaCardMini.isGk ? eaCardMini.attrs : {...eaCardMini.attrs,...arenaExtraAttrs(p)};
+            const attrNames={PAC:'Viteză',SHO:'Șut',PAS:'Pase',DRI:'Dribling',DEF:'Apărare',PHY:'Fizic',STA:'Rezistență',WRK:'Implicare',IQ:'Inteligență tactică',TMW:'Joc colectiv',DIV:'Plonjon',HAN:'Prindere',KIC:'Degajare',REF:'Reflexe',POS:'Poziționare',SPD:'Viteză'};
+            const attrsRowHtml = `<div class="fifa-attrs-row v81-attributes" aria-label="Atribute jucător">
+                ${Object.keys(eaMiniLabels).map(k=>`<span class="v81-attr" title="${attrNames[k]||k}"><span class="v81-attr-label">${eaMiniLabels[k]}</span><strong style="color:${miniValues[k]>=80?'#146653':miniValues[k]>=65?'#426a22':miniValues[k]>=50?'#8a6800':miniValues[k]>=35?'#9c4f00':'#a52e37'}">${miniValues[k]}</strong></span>`).join('')}
             </div>`;
             card.innerHTML=`
                 <div class="player-rank-label ${rankClass}"></div>
@@ -2790,27 +2794,27 @@ function copyTeams(){
         .catch(()=>showToast('❌ Eroare clipboard'));
 }
 
-function adminAllowDrop(e){ if(isAdmin()) e.preventDefault(); }
-async function adminDrop(e){
-    if(!isAdmin()) return;
-    if(window._isLive){showToast("⚠️ Meciul e live — echipele sunt blocate!");return;}
-    if(!arenaSyncReady()||arenaMoveBusy||arenaAttendanceBusy)return;
-    e.preventDefault();
-    const id=e.dataTransfer.getData("text");
-    if(arenaIsFixedGK(id))return;
-    let target=e.target;
-    while(target && !target.id.startsWith('col-')) target=target.parentElement;
-    if(target){
-        const tId=target.id.replace('col-','');
-        if(['orange','green','bench','white','active'].includes(tId)){
-            const p=db.players.find(x=>x.id==id);if(!p)return;
-            arenaMoveBusy=true;p.status=tId;
-            render();
-            try{const {error}=await sb.from('players').update({status:tId}).eq('id',p.id);if(error)throw error;await arenaSyncBoard();}catch(err){showToast('⚠️ '+err.message);}finally{arenaMoveBusy=false;render();}
-        }
-    }
+// Native desktop drag-and-drop; touch devices retain the move sheet.
+let arenaDraggedPlayer=null, arenaDragNeedsRefresh=false;
+function arenaCanDrag(){return isAdmin()&&!window._isLive&&(window.matchMedia('(any-pointer: fine)').matches||window.matchMedia('(pointer: fine)').matches||window.innerWidth>=1000);}
+function arenaDragClear(){arenaDraggedPlayer=null;document.querySelectorAll('.v81-dragging,.v81-drop-target').forEach(el=>el.classList.remove('v81-dragging','v81-drop-target'));}
+function arenaDragFlush(){if(arenaDragNeedsRefresh&&!arenaMoveBusy&&!arenaDraggedPlayer){arenaDragNeedsRefresh=false;arenaSyncRefresh();}}
+function arenaDragEnd(){arenaDragClear();arenaDragFlush();}
+function arenaDragStart(e,id){
+    if(!arenaCanDrag()||arenaMoveBusy||arenaAttendanceBusy||arenaIsFixedGK(id)||!arenaSyncReady()){e.preventDefault();return;}
+    arenaDragClear();arenaDraggedPlayer=String(id);e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(id));e.currentTarget.classList.add('v81-dragging');
 }
-
+function adminAllowDrop(e){
+    if(!arenaCanDrag()||arenaDraggedPlayer===null||arenaMoveBusy||arenaAttendanceBusy)return;
+    const col=e.currentTarget, key=col.id.replace('col-','');if(!arenaTeamKeys().includes(key))return;
+    e.preventDefault();e.dataTransfer.dropEffect='move';document.querySelectorAll('.v81-drop-target').forEach(el=>{if(el!==col)el.classList.remove('v81-drop-target');});col.classList.add('v81-drop-target');
+}
+function adminDragLeave(e){if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.classList.remove('v81-drop-target');}
+async function adminDrop(e){
+    e.preventDefault();const id=e.dataTransfer.getData('text/plain')||e.dataTransfer.getData('text');const source=arenaDraggedPlayer;const key=e.currentTarget.id.replace('col-','');arenaDragClear();
+    if(!arenaCanDrag()||source===null||String(id)!==source){arenaDragFlush();return;}
+    try{await arenaMoveById(id,key);}finally{arenaDragFlush();}
+}
 
 // ── Editable team names ───────────────────────────────────────────
 function renderTeamTitles(){
@@ -5306,13 +5310,16 @@ function openMoveSheet(id){
     document.getElementById('moveSheetOverlay').style.display='flex';
 }
 function closeMoveSheet(){document.getElementById('moveSheetOverlay').style.display='none';arenaMoveId=null;}
-async function arenaMovePlayer(k){
+async function arenaMovePlayer(k){await arenaMoveById(arenaMoveId,k);}
+async function arenaMoveById(id,k){
     if(!isAdmin()||window._isLive||arenaMoveBusy||arenaAttendanceBusy||!arenaTeamKeys().includes(k)||!arenaSyncReady())return;
-    const p=db.players.find(x=>x.id==arenaMoveId);if(!p||p.status===k)return;
+    if(arenaIsFixedGK(id))return showToast('Portar fix: modifică selecția din Format.');
+    const p=db.players.find(x=>String(x.id)===String(id));if(!p||p.status===k)return;
     arenaMoveBusy=true;const old=p.status;closeMoveSheet();p.status=k;
-    try{const {error}=await sb.from('players').update({status:k}).eq('id',p.id);if(error)throw error;await arenaSyncBoard();render();showToast('✓ '+p.name+' → '+arenaTeamLabel(k));}
-    catch(e){p.status=old;render();showToast('⚠️ Mutarea nu a fost salvată: '+e.message);}
-    finally{arenaMoveBusy=false;}
+    let statusSaved=false;
+    try{const {error}=await sb.from('players').update({status:k}).eq('id',p.id);if(error)throw error;statusSaved=true;await arenaSyncBoard();showToast('✓ '+p.name+' → '+arenaTeamLabel(k));}
+    catch(e){if(!statusSaved)p.status=old;showToast('⚠️ Mutarea nu a fost sincronizată: '+e.message);}
+    finally{arenaMoveBusy=false;render();}
 }
 // Initialize mobile
 // ── Undo Toast ──
@@ -6110,9 +6117,9 @@ async function checkLiveStatus(){
                 + liveList.map(i=>`<a href="live.html?nm=${i}" onclick="localStorage.setItem('live_nm_slot','${i}')" target="_blank" style="font-size:.72rem;color:rgba(255,255,255,.85);border:1px solid rgba(255,255,255,.4);padding:2px 8px;border-radius:5px;text-decoration:none;">Meci ${i} Live →</a>`).join('');
         }
         document.querySelectorAll('.player-card').forEach(card=>{
-            card.draggable = isAdmin() && !live && window.matchMedia('(pointer:fine)').matches;
+            card.draggable = arenaCanDrag();
             const move=card.querySelector('.move-btn'); if(move)move.disabled=live;
-            card.style.cursor = live?'pointer':'';
+            card.style.cursor = '';if(live)arenaDragClear();
         });
         renderMatchTabs();
         document.querySelectorAll('.arena-presence-state').forEach(b=>b.disabled=live||!isAdmin()||arenaAttendanceBusy);
@@ -7019,8 +7026,9 @@ function arenaSyncWrite(patch={},board=false,boardOverride=null){
 function arenaSyncBoard(){return arenaSyncWrite({},true);}
 async function arenaSyncRetry(){const f=arenaSyncFailed;if(!f||arenaSyncPending)return;if(f.slot!==db.activeMatch||f.date!==(db.nextMatch.date||null))return showToast('Meciul s-a schimbat; reîncarcă pagina înainte de a salva.');arenaSyncFailed=null;try{await arenaSyncWrite(f.planning,!!f.planning.boardReady,f.teams);arenaApplyPlanning();arenaRestoreBoard();render();showToast('Configurație sincronizată.');}catch(e){showToast(e.message);}}
 async function arenaSyncRefresh(){
+ if(arenaDraggedPlayer!==null){arenaDragNeedsRefresh=true;return false;}
  if(!currentUser||arenaSyncPending||arenaSyncFailed||arenaAttendanceBusy||arenaMoveBusy)return false;
- const seq=++arenaSyncReadSeq;const current=()=>seq===arenaSyncReadSeq&&!arenaSyncPending&&!arenaSyncFailed&&!arenaAttendanceBusy&&!arenaMoveBusy;
+ const seq=++arenaSyncReadSeq;const current=()=>{if(arenaDraggedPlayer!==null){arenaDragNeedsRefresh=true;return false;}return seq===arenaSyncReadSeq&&!arenaSyncPending&&!arenaSyncFailed&&!arenaAttendanceBusy&&!arenaMoveBusy;};
  try{const {data,error}=await sb.from('next_match').select('*').in('id',[1,2]);if(error)throw error;if(!current())return false;
   const active=(data||[]).find(r=>r.is_active)||data?.find(r=>r.id===db.activeMatch);const refs=new Set((data||[]).flatMap(r=>[...(r.confirmed_ids||[]),...(r.absent_ids||[]),...Object.values(r.teams||{}).filter(Array.isArray).flat()]).map(String));const known=new Set(db.players.map(p=>String(p.id)));
   const missing=[...refs].filter(id=>!known.has(id));if(missing.length){const {data:extra,error:ee}=await sb.from('players').select('*,ratings(*)').in('id',missing);if(ee)throw ee;if(!current())return false;for(const p of extra||[])if(!known.has(String(p.id)))db.players.push(rowToPlayer(p));}
