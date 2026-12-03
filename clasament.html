@@ -1814,7 +1814,7 @@ function renderSingleMatchCard(h){
 }
 
 // Card de sesiune 3 echipe — compact: clasament scurt, badge-uri principale
-// (MVP/POTM/Penalty) și timeline-ul vizual cu perechile jucate. Cardul întreg
+// (MVP/POTM) și timeline-ul vizual cu perechile jucate. Cardul întreg
 // e clickable (ca la un meci simplu) și deschide direct #matchDetailWrap —
 // toate detaliile extinse (golgheteri, timp pe teren, statistici) trăiesc
 // acolo acum, nu într-o secțiune expandabilă în feed (vezi buildMatchStatsTabHtml).
@@ -1823,11 +1823,6 @@ function renderSessionCard(rows){
     const first = chrono[0];
 
     const sessionTop = computeSessionMvpWinner(chrono); // { name, goals, minutes, score } | null
-
-    const totalPenGoals = {};
-    chrono.forEach(h => { Object.entries(h.playerPenaltyGoals||{}).forEach(([n,g]) => { totalPenGoals[n]=(totalPenGoals[n]||0)+g; }); });
-    const totalPenSorted = Object.entries(totalPenGoals).sort((a,b)=>b[1]-a[1]);
-    const sessionPenTop = totalPenSorted[0] ? {name:totalPenSorted[0][0], goals:totalPenSorted[0][1]} : null;
 
     // ── ⭐ POTM pe toată sesiunea (nu per pereche) ──────────────────────────
     // Manual override (dacă vreun admin l-a setat pe oricare din perechile
@@ -1902,7 +1897,6 @@ function renderSessionCard(rows){
             <div class="mc-badges">
                 ${sessionTop ? `<div class="mc-badge" style="background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.3);color:#34d399;">⭐ MVP: <span class="${isCurrentUser(sessionTop.name)?'um-name':''}">${sessionTop.name}</span> (${sessionTop.goals} goluri · ${sessionTop.assists||0} assist · ${sessionTop.minutes} min · ${matchMvpScoreLabel(sessionTop)})</div>` : ''}
                 ${sessionPotmPlayer ? `<div class="mc-badge" style="background:rgba(255,210,63,.12);border:1px solid rgba(255,210,63,.4);color:#eab308;">⭐ POTM: <span class="${isCurrentUser(sessionPotmPlayer.name)?'um-name':''}">${sessionPotmPlayer.name}</span>${sessionPotmSource==='voted'?` <span style="font-weight:400;">(${sessionPotmVotes[String(sessionPotmWinnerId)]||0} voturi)</span>`:' <span style="font-weight:400;">(manual)</span>'}</div>` : ''}
-                ${sessionPenTop ? `<div class="mc-badge" style="background:rgba(139,150,168,.1);border:1px solid rgba(139,150,168,.3);color:#8b96a8;">🥅 Penalty: <span class="${isCurrentUser(sessionPenTop.name)?'um-name':''}">${sessionPenTop.name}</span> (${sessionPenTop.goals})</div>` : ''}
             </div>
             <div class="mc-timeline" style="margin-top:10px;">${timelineHTML}</div>
             <div class="mc-details-toggle" style="pointer-events:none;margin-top:10px;">📋 Vezi detalii complete</div>
@@ -2075,6 +2069,34 @@ function selectSessionPair(dbId){
 
 // Extras identic din vechiul openMatchDetail (ramura hasRounds) — o "tură" =
 // un rând din rounds_detail, pentru o pereche dintr-o sesiune 3 echipe.
+// Departajarea este afișată doar în tura din care provin execuțiile.
+function renderRoundPenaltyDetails(r, pairTeams){
+    const shots = Array.isArray(r.penalty_shots) ? r.penalty_shots.filter(s=>s && typeof s==='object') : [];
+    if (!shots.length && r.end_reason !== 'penalty') return '';
+    const color = key => teamColorsPublic[key] || '#8b96a8';
+    const teamName = key => ({orange:'Portocaliu',green:'Verde',black:'Negru'})[key] || 'Echipă necunoscută';
+    const known = shots.filter(s=>s.state==='goal'||s.state==='miss');
+    const keys = [...new Set(shots.map(s=>s.team))];
+    const canScore = shots.length > 0 && known.length===shots.length && pairTeams.length===2 && keys.every(k=>pairTeams.some(t=>t.col===k)) && pairTeams.every(t=>shots.some(s=>s.team===t.col));
+    const score = canScore ? pairTeams.map(t=>`<span style="color:${color(t.col)};font-weight:700;">${escapeHtml(t.name)} ${known.filter(s=>s.team===t.col&&s.state==='goal').length}</span>`).join(' <span style="color:#8b96a8;">–</span> ') : '';
+    const rows = shots.map((s,i)=>{
+        const goal=s.state==='goal', miss=s.state==='miss';
+        const label=goal?'Reușit':miss?'Ratat':'Rezultat necunoscut';
+        const statusColor=goal?'#34d399':miss?'#f87171':'#8b96a8';
+        return `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;font-size:.7rem;">
+            <span style="color:#8b96a8;min-width:16px;">${i+1}.</span>
+            <span style="width:7px;height:7px;flex-shrink:0;border-radius:50%;background:${color(s.team)};"></span>
+            <span style="flex:1;min-width:0;overflow-wrap:anywhere;color:#dce4ef;" class="${isCurrentUser(s.player_name)?'um-name':''}">${escapeHtml(s.player_name||'Jucător necunoscut')} <span style="font-size:.61rem;color:${color(s.team)};">${escapeHtml(teamName(s.team))}</span></span>
+            <span style="color:${statusColor};white-space:nowrap;">${goal?'✓':miss?'✕':'?'} ${label}</span>
+        </div>`;
+    }).join('');
+    return `<div class="round-penalty-details" style="margin-top:7px;padding:7px 9px;border-radius:7px;background:#111923;border:1px solid #2c384c;">
+        <div style="font-size:.7rem;font-weight:700;color:#c7d0dd;">🥅 Lovituri de departajare</div>
+        ${score?`<div style="font-size:.73rem;margin:4px 0;">${score}</div>`:''}
+        ${rows||'<div style="font-size:.66rem;color:#8b96a8;margin-top:3px;">Execuțiile individuale nu sunt disponibile pentru această tură.</div>'}
+    </div>`;
+}
+
 function buildRoundsTimelineHtml(h){
     const teamHex = (col) => col==='orange'?teamColorsPublic.orange:col==='green'?teamColorsPublic.green:teamColorsPublic.black;
     const scopeId = 'md_' + String(h._dbId||Math.random()).replace(/[^a-zA-Z0-9]/g,'');
@@ -2096,8 +2118,9 @@ function buildRoundsTimelineHtml(h){
         const dm = r.duration_sec ? Math.floor(r.duration_sec/60) : 0;
         const ds = r.duration_sec ? r.duration_sec%60 : 0;
         const durStr = r.duration_sec ? `${dm}:${String(ds).padStart(2,'0')}` : '—';
-        const goalsHtml = Array.isArray(r.goals) && r.goals.length
-            ? r.goals.map(g=>{
+        const normalRoundGoals = (Array.isArray(r.goals)?r.goals:[]).filter(g=>!g.is_penalty);
+        const goalsHtml = normalRoundGoals.length
+            ? normalRoundGoals.map(g=>{
                 const iScored = isCurrentUser(g.player_name), iAssisted = isCurrentUser(g.assist_name);
                 return `<div style="font-size:.68rem;color:${teamHex(g.team)};font-weight:700;" class="${(iScored||iAssisted)?'um-row':''}"><span class="${iScored?'um-name':''}">⚽ ${escapeHtml(g.player_name)}</span>${g.assist_name ? ` <span style="color:#60a5fa;font-weight:500;" class="${iAssisted?'um-name':''}">(${escapeHtml(g.assist_name)} 🅰️)</span>` : ''}${g.minute!=null ? ` <span style="color:#8b96a8;font-weight:400;">min ${g.minute}${g._reconstructed?' ~':''}</span>` : ''}</div>`;
             }).join('')
@@ -2124,6 +2147,7 @@ function buildRoundsTimelineHtml(h){
             </div>
             <div style="margin-top:3px;">${goalsHtml}</div>
             ${csHtml}
+            ${renderRoundPenaltyDetails(r, pairTeams)}
             ${(r.fixed_keepers||[]).map(k=>{const p=db.players.find(x=>String(x.id)===String(k.player_id));return `<div style="font-size:.68rem;color:#79d8ad;margin-top:3px">🧤 ${escapeHtml(p?.name||k.player_name||'Portar')} · ${escapeHtml(({teamA:'Portocaliu',teamB:'Verde',teamC:'Negru'})[k.team_id]||'—')} · ${Number(k.conceded)||0} încasate</div>`;}).join('')}
             ${rosterBtnHtml}
             ${rosterHtml}
