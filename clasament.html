@@ -564,6 +564,8 @@ body{font-family:var(--font-body);background:
 .dr-adjustment-list{max-height:230px;overflow:auto;}
 .dr-adjustment-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:.71rem;gap:8px;}
 .dr-adjustment-row small{display:block;color:var(--ink-dim);font-size:.65rem;}
+
+button.pp-chip{font:inherit;cursor:pointer;color:inherit;text-align:center;}button.pp-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 </style>
 <script src="arena-insights.js?v=20261203i1"></script>
 </head>
@@ -3595,7 +3597,7 @@ function buildAchievementStats(p){
     };
 }
 function getPlayerAchievements(p){
-    return arenaMergeAchievements(computeAchievements(p, buildAchievementStats(p)),p);
+    return arenaScopedAchievements(p,'career','');
 }
 
 // Badge compact "🏅 N" pentru rândul din clasament (înlocuiește insignele
@@ -3605,7 +3607,7 @@ function renderAchBadgeCount(p){
     const list = getPlayerAchievements(p);
     const unlocked = list.filter(a=>a.unlocked).length;
     if (!unlocked) return '';
-    return `<span class="lb-ach-badge" title="${unlocked} realizări deblocate — vezi profilul" onclick="event.stopPropagation();location.href=playerProfileUrl('${p.name.replace(/'/g,"\\'")}')">🏅 ${unlocked}</span>`;
+    return `<span class="lb-ach-badge" title="${unlocked} realizări de carieră — vezi profilul" onclick="event.stopPropagation();location.href=playerProfileUrl('${p.name.replace(/'/g,"\\'")}')">🏅 ${unlocked}</span>`;
 }
 
 // Numărul total de trofee/distincții ale unui jucător — POTM + MVP + MOTM +
@@ -3856,7 +3858,7 @@ function renderPlayerProfile(name){
     const p = resolveRosterPlayer(name);
     if (p) name = p.name;
 
-    if (ppLastProfileName !== name) { ppMatchesExpanded = false; ppActiveTab = 'overview'; ppLastProfileName = name; ppScope = urlParams.get('s') || PP_SCOPE_CURRENT; }
+    if (ppLastProfileName !== name) { ppMatchesExpanded = false; ppActiveTab = 'overview'; ppLastProfileName = name; ppAchScope='career'; ppAchMonth=arenaCurrentMonth(); ppAchSeason=PP_SCOPE_CURRENT; ppScope = urlParams.get('s') || PP_SCOPE_CURRENT; }
     if (ppScope !== PP_SCOPE_ALL && ppScope !== PP_SCOPE_CURRENT && !seasonsList.includes(ppScope)) ppScope = PP_SCOPE_CURRENT;
 
     if (!p) {
@@ -3890,15 +3892,9 @@ function renderPlayerProfile(name){
     const streak = sc.streak;
     const teammate = computeBestTeammate(p.name, scopeHist);
     const nemesis = computeNemesis(p.name, scopeHist);
-    // Achievements: logica neschimbată (nu depind de selectorul de sezon).
-    const achBestGoals = getBestSingleMatchGoalsWithMatch(p.name);
-    const achTeammate = computeBestTeammate(p.name);
-    const achievements = computeAchievements(p, {
-        wins:p.wins||0, games:p.games||0, assists:getCurrentAssists(p.name), bestMatchGoals: achBestGoals.value,
-        bestMatchAssists: getBestSingleMatchAssists(p.name).value, rating, teammateWins: achTeammate ? achTeammate.wins : 0, streak: getLongestWinStreak(p)
-    });
-    arenaMergeAchievements(achievements,p);
-    ppCurrentAchievements = achievements; // pentru showAchievementInfo(i)
+    const achievements = arenaScopedAchievements(p,ppAchScope,arenaAchPeriod());
+    ppCurrentAchievements = achievements;
+    ppAchPlayer = p;
     const form = getFormIndex(p);
     const myAwards = (db.playerAwards||[]).filter(a=>a.player_id===p.id);
     const myMotmMonths = getMotmMonthsWonBy(p.name); // vezi cerința 4 — 🏅 MOTM pe profil
@@ -3948,13 +3944,7 @@ function renderPlayerProfile(name){
 
         <div class="stats-section" style="margin-bottom:14px;">
             <div class="pp-section-title">ACHIEVEMENTS</div>
-            <div class="pp-chip-row">
-                ${achievements.map((a,i)=>`
-                    <div class="pp-chip${a.unlocked?'':' locked'}" onclick="showAchievementInfo(${i})">
-                        <div class="pp-chip-emoji">${a.emoji}</div>
-                        <div class="pp-chip-lbl">${a.label}</div>
-                    </div>`).join('')}
-            </div>
+            <div id="ppScopedAchievements">${arenaAchievementPanel(achievements)}</div>
         </div>
 
         <div class="stats-section" style="margin-bottom:14px;">
@@ -4152,12 +4142,13 @@ function showAchievementInfo(i){
     document.getElementById('achModalWrap').innerHTML = `
         <div class="pp-ach-backdrop" onclick="if(event.target===this) closeAchievementInfo()">
             <div class="pp-ach-card">
-                <div class="pp-ach-emoji">${a.emoji}</div>
-                <div class="pp-ach-title">${a.label}</div>
+                <div class="pp-ach-emoji">${escapeHtml(a.emoji)}</div>
+                <div class="pp-ach-title">${escapeHtml(a.label)}</div>
+                <div style="font-size:.72rem;color:var(--ink-dim);margin-bottom:5px">${escapeHtml(a.periodLabel||"Carieră")}</div>
                 <div class="pp-ach-status ${a.unlocked?'unlocked':'locked'}">${a.unlocked?'✅ Obținut':'🔒 Neobținut încă'}</div>
-                <div class="pp-ach-how">${a.how||a.desc||''}</div>
+                <div class="pp-ach-how">${escapeHtml(a.how||a.desc||'')}</div>
                 <div class="pp-ach-progress-track"><div class="pp-ach-progress-fill${a.unlocked?' unlocked':''}" style="width:${pct}%;"></div></div>
-                <div class="pp-ach-progress-lbl">${a.current}/${a.target} ${a.unit||''}</div>
+                <div class="pp-ach-progress-lbl">${a.current}/${a.target} ${escapeHtml(a.unit||'')}</div>
                 <button class="pp-ach-close" onclick="closeAchievementInfo()">Închide</button>
             </div>
         </div>`;
@@ -5683,6 +5674,67 @@ function arenaInsightsCompare(a,b,statRow){const ca=eaGetPlayerCard(a),cb=eaGetP
 function arenaInsightsFame(){const data=arenaInsightsData();const records=[['⚽ Goluri de carieră','allGoals'],['🅰️ Assisturi de carieră','allAssists'],['📅 Confruntări','games'],['🔥 Serie de victorii','longest'],['🧱 Ture fără gol primit','clean'],['📈 Cea mai mare recuperare','comeback'],['⭐ Rating Peak','peak'],['⚔️ Victorii ca outsider','giant'],['🎯 Contribuții decisive','clutch']];const items=records.map(([label,key])=>{const values=[...data.pstats].filter(([,s])=>s[key]!=null&&s[key]>0).sort((a,b)=>b[1][key]-a[1][key]);if(!values.length)return [label,'—','Date insuficiente'];const max=values[0][1][key];return [label,aiFmt(max).replace(/,00$/,''),values.filter(([,s])=>s[key]===max).map(([id])=>data.byId.get(id)?.name).join(', ')];});let maxG=0,maxA=0,bestG=[],bestA=[];for(const item of groupHistoryForDisplay(db.history)){const g=new Map(),a=new Map();for(const h of item.rows){for(const [n,v] of Object.entries(h.playerGoals||{}))g.set(n,(g.get(n)||0)+Number(v));for(const [n,v] of Object.entries(h.playerAssists||{}))a.set(n,(a.get(n)||0)+Number(v));}for(const [n,v] of g){if(v>maxG){maxG=v;bestG=[];}if(v===maxG&&v>0)bestG.push(n+' · '+item.rows[0].date);}for(const [n,v] of a){if(v>maxA){maxA=v;bestA=[];}if(v===maxA&&v>0)bestA.push(n+' · '+item.rows[0].date);}}items.push(['⚽ Goluri într-o seară',maxG||'—',bestG.join(' / ')||'—'],['🅰️ Assisturi într-o seară',maxA||'—',bestA.join(' / ')||'—']);return `<div class="stats-section"><div class="pp-section-title">🏆 HALL OF FAME</div><p style="font-size:.75rem;color:var(--ink-dim)">Recorduri din toate sezoanele. Include jucători inactivi; egalitățile sunt păstrate. Se recalculează dacă istoricul este corectat.</p>${items.map(([n,v,who])=>`<div style="padding:11px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center"><div style="flex:1"><b>${n}</b><div style="font-size:.75rem;color:var(--ink-dim);margin-top:4px">${aiEsc(who)}</div></div><strong style="font-size:1.2rem">${v}</strong></div>`).join('')}</div>`;}
 function arenaPairPredictionHtml(rows){const out=[];for(const h of rows){const t=ArenaInsights.teams(h),lr=(db.dynamicHistory||[]).filter(r=>String(r.match_id)===String(h._dbId)&&!r.fixed_keeper);if(t.length!==2)continue;const names=new Set(t[0].names),id=new Set(db.players.filter(p=>names.has(p.name)).map(p=>String(p.id))),r=lr.find(x=>id.has(String(x.player_id))&&x.expected!=null&&x.outcome!=null);if(!r)continue;const ex=Number(r.expected),actual=Number(r.outcome),names2=getRowTeamNames(h);out.push(`<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:.73rem"><b>${aiEsc(names2.join(' – '))}</b> · ${r.approximate?'≈ ':''}${Math.round(100*ex)}% scor așteptat ${aiEsc(names2[0])} · rezultat ${actual===1?'victorie':actual===.5?'egal':'înfrângere'}<br><small>Diferență față de așteptări: ${arenaDynamicText((actual-ex)*100)} pp</small></div>`);}return out.length?`<details class="dr-adjustments"><summary>🎯 Predicție vs. rezultat</summary>${out.join('')}<small>Scorul așteptat Elo al confruntării, nu probabilitate calibrată de câștig al serii. ≈ istoric reconstruit.</small></details>`:'';}
 async function arenaInsightsReport(id){const h=db.history.find(x=>String(x._dbId)===String(id));if(!h)return;const rows=getSessionRowsFor(h);const m=computeSessionMvpWinner([...rows].reverse()),p=computePotmWinnerForRows(rows),pn=db.players.find(x=>String(x.id)===String(p.winnerId));let feedback=null;try{const {data,error}=await sb.from('potm_votes').select('balance_feedback').in('match_id',rows.map(r=>r._dbId));if(!error){const a=(data||[]).map(r=>Number(r.balance_feedback)).filter(n=>n>=1&&n<=5);if(a.length)feedback=aiFmt(ArenaInsights.avg(a))+'/5 ('+a.length+' evaluări disponibile)';}}catch(_){}const url=new URL('clasament.html?match_id='+encodeURIComponent(id),location.href);const txt=ArenaInsights.report(rows,db.dynamicHistory,db.players,{mvp:m?.name,potm:pn?.name,feedback,link:url.href});const d=document.createElement('dialog');d.style.cssText='max-width:min(94vw,540px);width:100%;border-radius:12px;background:var(--surface,#121923);color:var(--ink,#fff);border:1px solid var(--line,#444);padding:16px';const title=document.createElement('h3');title.textContent='Raport WhatsApp';const ta=document.createElement('textarea');ta.readOnly=true;ta.value=txt;ta.style.cssText='width:100%;height:280px;padding:10px;font:inherit;background:var(--surface-2,#1b2431);color:inherit;border:1px solid var(--line,#444);border-radius:8px';const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';function btn(label,fn){const b=document.createElement('button');b.className='share-match-btn';b.textContent=label;b.onclick=fn;row.append(b);}btn('Copiază',async()=>{try{await navigator.clipboard.writeText(txt);showToast('Raport copiat.');}catch(_){ta.select();document.execCommand('copy');}});btn('WhatsApp',()=>window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank','noopener,noreferrer'));btn('Închide',()=>d.close());d.append(title,ta,row);d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();}
+
+
+// Scoped profile achievements v1.1. Legacy award snapshot intentionally kept separate.
+let ppAchScope='career', ppAchMonth='', ppAchSeason=PP_SCOPE_CURRENT, ppAchPlayer=null;
+let arenaAchCache=null;
+const ARENA_ACH_LABELS={career:'Carieră',month:'Lunar',season:'Sezonier'};
+function arenaCurrentMonth(){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Bucharest',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+ return parts.find(x=>x.type==='year').value+'-'+parts.find(x=>x.type==='month').value;
+}
+function arenaAchMonthKey(h){
+ const d=parseDateToObj(h.date);if(!h.date||!Number.isFinite(d.getTime())||d.getFullYear()<2000)return '';
+ // Match date is a calendar date, not the UTC timestamp of the save.
+ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+}
+function arenaAchMonthLabel(key){const [y,m]=String(key).split('-').map(Number);return Number.isFinite(y)&&m>=1&&m<=12?new Intl.DateTimeFormat('ro-RO',{month:'long',year:'numeric'}).format(new Date(y,m-1,15)):key;}
+function arenaAchPeriod(){return ppAchScope==='month'?(ppAchMonth||arenaCurrentMonth()):ppAchScope==='season'?ppAchSeason:'';}
+function arenaAchPeriodLabel(scope,period){return scope==='month'?arenaAchMonthLabel(period):scope==='season'?(period===PP_SCOPE_CURRENT?'Sezonul curent':period):'Carieră · toate sezoanele';}
+function arenaAchPeriodData(scope,period){
+ if(!arenaAchCache||arenaAchCache.history!==db.history||arenaAchCache.players!==db.players||arenaAchCache.ledger!==db.dynamicHistory||arenaAchCache.config!==milestoneConfig){arenaAchCache={history:db.history,players:db.players,ledger:db.dynamicHistory,config:milestoneConfig,periods:new Map()};}
+ const key=JSON.stringify([scope,period]);if(arenaAchCache.periods.has(key))return arenaAchCache.periods.get(key);
+ const hist=scope==='career'?db.history:scope==='month'?db.history.filter(h=>arenaAchMonthKey(h)===period):db.history.filter(h=>period===PP_SCOPE_CURRENT?!h.season:h.season===period);
+ const data={hist,insights:arenaInsightsData(hist),players:new Map()};
+ arenaAchCache.periods.set(key,data);return data;
+}
+function arenaScopedAchievements(p,scope='career',period=''){
+ const d=arenaAchPeriodData(scope,period),id=String(p.id??p.name);if(d.players.has(id))return d.players.get(id);
+ const sc=computePlayerScopeStats(p,d.hist), ai=d.insights.pstats.get(String(p.id))||{}, tm=computeBestTeammate(p.name,d.hist);
+ let attempts=0,penGoals=0;for(const h of d.hist)for(const r of h.roundsDetail||[])for(const shot of r.penalty_shots||[]){if(shot.player_name!==p.name)continue;attempts++;if(shot.state==='goal')penGoals++;}
+ const values={goals:sc.goals,games:sc.games,wins:sc.wins,streak:sc.streak,assists:sc.assists,best_match_goals:sc.bestGoals.value,best_match_assists:sc.bestAssists.value,mvp_count:sc.mvp,potm_count:sc.potm,winrate:sc.games>=PP_MIN_WR_GAMES?Math.round(sc.wins/sc.games*100):-1,rating:scope==='career'?withCurrentSeasonHistory(()=>getSmartRating(p)):(ai.peak??-1),teammate_wins:tm?.wins||0,penalty_attempts:attempts,penalty_goals:penGoals,clean_rounds:ai.clean||0,comeback:ai.comeback||0,giant:ai.giant||0};
+ // Standard match stats match the player's existing profile. Fixed goalkeeper rounds stay separate (The Wall includes them).
+ const units={...ACHIEVEMENT_UNIT_LABELS,goals:'goluri',penalty_attempts:'penalty-uri executate',penalty_goals:'penalty-uri reușite',potm_count:'POTM-uri',clean_rounds:'ture fără gol primit',comeback:'puncte Dynamic Rating recuperate',giant:'victorii ca outsider',rating:scope==='career'?'rating curent':'rating maxim în perioadă'};
+ const prefix=scope==='career'?'':scope+'_', label=arenaAchPeriodLabel(scope,period), chips=[];
+ for(const [category,val] of Object.entries(values))for(const t of _milestoneTiersFor(prefix+category)){
+  const target=Number(t.threshold);if(!(target>0))continue;const unit=units[category]||category;
+  chips.push({category,emoji:t.emoji,label:t.label,current:Math.max(0,Number(val)||0),target,unit,how:`Ajunge la ${target} ${unit} în perioada selectată.`,unlocked:Number(val)>=target,periodLabel:label});
+ }
+ if(scope==='career')for(const x of arenaInsightsAchievements(p)){
+  // Named permanent awards keep their original definitions, using the same profile totals for goal/assist thresholds.
+  if(['goals','assists'].includes(x.category)){x.current=values[x.category];x.unlocked=x.current>=x.target;}
+  // For named games/streak awards, keep their original validated-confrontation definition (includes fixed keepers).
+  const old=chips.find(a=>a.category===x.category&&a.target===x.target);
+  if(old){old.label=old.label===x.label?old.label:`${old.label} · ${x.label}`;old.how=x.how;old.current=x.current;old.unlocked=x.unlocked;old.unit=x.unit;}
+  else chips.push({...x,periodLabel:label});
+ }
+ d.players.set(id,chips);return chips;
+}
+function arenaAchievementPanel(chips){
+ const months=[...new Set([arenaCurrentMonth(),...db.history.map(arenaAchMonthKey).filter(Boolean)])].sort().reverse();
+ const seasons=[PP_SCOPE_CURRENT,...new Set(db.history.map(h=>h.season).filter(Boolean))];
+ const selected=arenaAchPeriod();
+ const options=(xs,fn)=>xs.map(v=>`<option value="${escapeHtml(v).replace(/"/g,'&quot;')}" ${v===selected?'selected':''}>${escapeHtml(fn(v))}</option>`).join('');
+ const count=chips.filter(a=>a.unlocked).length;
+ return `<div style="display:flex;gap:5px;margin:8px 0;flex-wrap:wrap" role="group" aria-label="Perioadă achievement-uri">${Object.entries(ARENA_ACH_LABELS).map(([v,n])=>`<button type="button" aria-pressed="${ppAchScope===v}" onclick="arenaSetAchScope('${v}')" style="flex:1;padding:7px 5px;border:1px solid ${ppAchScope===v?'var(--accent)':'var(--line)'};border-radius:8px;background:${ppAchScope===v?'var(--surface-2)':'transparent'};color:${ppAchScope===v?'var(--accent)':'var(--ink-dim)'};font:inherit;font-size:.75rem;font-weight:700;cursor:pointer">${n}</button>`).join('')}</div>
+ ${ppAchScope==='month'||ppAchScope==='season'?`<select aria-label="Alege perioada" onchange="arenaSetAchPeriod(this.value)" style="width:100%;margin-bottom:8px;padding:7px;border-radius:8px;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font:inherit;font-size:.78rem">${ppAchScope==='month'?options(months,arenaAchMonthLabel):options(seasons,v=>v===PP_SCOPE_CURRENT?'Sezonul curent':v)}</select>`:''}
+ <div style="display:flex;justify-content:space-between;font-size:.7rem;color:var(--ink-dim);margin:5px 0 8px;gap:6px"><span>${escapeHtml(arenaAchPeriodLabel(ppAchScope,selected))}</span><b>${count}/${chips.length} obținute</b></div>
+ <div class="pp-chip-row">${chips.map((a,i)=>`<button type="button" class="pp-chip${a.unlocked?'':' locked'}" onclick="showAchievementInfo(${i})" title="${escapeHtml(a.label).replace(/"/g,'&quot;')}"><div class="pp-chip-emoji">${escapeHtml(a.emoji)}</div><div class="pp-chip-lbl">${escapeHtml(a.label)}</div><small style="font-size:.62rem;color:var(--ink-dim)">${a.current}/${a.target}</small></button>`).join('')||'<div class="pp-empty">Nu există praguri configurate pentru această perioadă. Verifică Setări → Milestone-uri.</div>'}</div>`;
+}
+function arenaRefreshAchPanel(){const el=document.getElementById('ppScopedAchievements');if(!el||!ppAchPlayer)return;ppCurrentAchievements=arenaScopedAchievements(ppAchPlayer,ppAchScope,arenaAchPeriod());el.innerHTML=arenaAchievementPanel(ppCurrentAchievements);}
+function arenaSetAchScope(scope){if(!Object.hasOwn(ARENA_ACH_LABELS,scope))return;ppAchScope=scope;arenaRefreshAchPanel();}
+function arenaSetAchPeriod(period){if(ppAchScope==='month')ppAchMonth=period;else if(ppAchScope==='season')ppAchSeason=period;arenaRefreshAchPanel();}
 
 loadAll().then(handleUrlDeepLink);
 </script>

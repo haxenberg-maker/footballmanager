@@ -462,13 +462,11 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
 <div class="section" id="sec-milestones">
     <div class="panel-header">
         <div class="panel-title">Milestone-uri</div>
-        <div class="panel-sub">Praguri, emoji și denumiri pentru insignele jucătorilor</div>
+        <div class="panel-sub">Praguri lunare, sezoniere și de carieră pentru realizările jucătorilor</div>
     </div>
     <div class="panel-body">
         <div style="font-size:.72rem;color:#555;margin-bottom:14px;line-height:1.6;">
-            Fiecare jucător primește automat cea mai înaltă insignă atinsă din fiecare categorie
-            (ex: la 30 de goluri, arată „25 Goluri", nu și „10 Goluri"). Modifică pragul, emoji-ul
-            sau denumirea direct în listă — se salvează automat.
+            Alege perioada, apoi modifică pragurile. Cele lunare se recalculează pentru fiecare lună calendaristică, cele sezoniere pentru fiecare sezon, iar cele de carieră cumulează toate sezoanele. Insignele speciale permanente sunt păstrate. Noile praguri nu adaugă puncte suplimentare la Omul Lunii / Sezonului.
         </div>
         <div id="milestonesList"></div>
     </div>
@@ -2150,30 +2148,36 @@ function fallbackCopyPotmLink(text){
     document.body.removeChild(ta);
 }
 
+let arenaMilestoneScope='career';
+const ARENA_MILESTONE_SCOPES={career:'Carieră',month:'Lunar',season:'Sezonier'};
+const ARENA_SCOPED_EXTRA={potm_count:'⭐ POTM-uri',clean_rounds:'🧱 The Wall · ture fără gol primit',comeback:'📈 Comeback · puncte recuperate',giant:'⚔️ Giant Slayer · victorii ca outsider'};
+function arenaMilestonePrefix(){return arenaMilestoneScope==='career'?'':arenaMilestoneScope+'_';}
+function setArenaMilestoneScope(scope){if(!Object.hasOwn(ARENA_MILESTONE_SCOPES,scope))return;arenaMilestoneScope=scope;buildMilestonesPanel();}
 function buildMilestonesPanel(){
     const el=document.getElementById('milestonesList');if(!el)return;
-    const cats=[...new Set([...MILESTONE_CAT_ORDER, ...milestoneConfig.map(t=>t.category)])]
-        .filter(c=>milestoneConfig.some(t=>t.category===c) || MILESTONE_CAT_ORDER.includes(c));
-    el.innerHTML=cats.map(cat=>{
+    const prefix=arenaMilestonePrefix();
+    const visible=t=>prefix?t.category.startsWith(prefix):!/^month_|^season_/.test(t.category);
+    const baseCats=arenaMilestoneScope==='career'?[...MILESTONE_CAT_ORDER,'potm_count']:[...MILESTONE_CAT_ORDER,...Object.keys(ARENA_SCOPED_EXTRA)];
+    const cats=[...new Set([...baseCats.map(c=>prefix+c),...milestoneConfig.filter(visible).map(t=>t.category)])].filter(c=>/^[a-z_]+$/.test(c));
+    const nav=`<div style="display:flex;gap:6px;margin-bottom:15px">${Object.entries(ARENA_MILESTONE_SCOPES).map(([v,n])=>`<button type="button" onclick="setArenaMilestoneScope('${v}')" aria-pressed="${arenaMilestoneScope===v}" style="flex:1;padding:9px 5px;background:${arenaMilestoneScope===v?'#243b5a':'transparent'};border:1px solid ${arenaMilestoneScope===v?'var(--accent)':'var(--border)'};color:#b8d5ff;border-radius:8px;cursor:pointer">${n}</button>`).join('')}</div>`;
+    el.innerHTML=nav+cats.map(cat=>{
         const tiers=milestoneConfig.filter(t=>t.category===cat).sort((a,b)=>a.threshold-b.threshold);
-        const catLabel=MILESTONE_CAT_LABELS[cat]||cat;
+        const base=cat.slice(prefix.length), catLabel=(base==='rating'&&prefix?'🏔️ Rating maxim în perioadă':ARENA_SCOPED_EXTRA[base]||MILESTONE_CAT_LABELS[base]||base).replace(/ — Achievement profil| \(total carieră\)/g,'');
         return `<div style="margin-bottom:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:.65rem;color:#555;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border);">
-                <span>${catLabel}</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:.72rem;color:#aaa;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border);">
+                <span>${escHtmlAttr(catLabel)}</span>
                 <button onclick="addMilestoneTier('${cat}')" style="background:none;border:1px solid var(--accent);color:#82b1ff;padding:2px 8px;border-radius:6px;font-size:.62rem;cursor:pointer;text-transform:none;letter-spacing:0;">+ Prag Nou</button>
             </div>
             ${tiers.length ? tiers.map(t=>`
-                <div class="tag-row">
-                    <div class="tag-row-main">
-                        <input type="number" value="${t.threshold}" class="tag-input-sm" style="width:56px;text-align:center;" onchange="updateMilestoneField(${t.id},'threshold',parseInt(this.value)||0)">
-                        <input type="text" value="${t.emoji}" maxlength="6" class="tag-input-sm" style="width:44px;text-align:center;" onchange="updateMilestoneField(${t.id},'emoji',this.value)">
-                        <input type="text" value="${t.label}" class="tag-input-sm" style="flex:1;min-width:100px;" onchange="updateMilestoneField(${t.id},'label',this.value)">
-                        <button onclick="deleteMilestoneTier(${t.id})" style="background:none;border:1px solid #c62828;color:#c62828;padding:2px 6px;border-radius:6px;font-size:.72rem;cursor:pointer;">🗑️</button>
-                    </div>
-                </div>`).join('')
-              : `<div style="font-size:.68rem;color:#333;padding:6px 0;">Niciun prag încă.</div>`}
+                <div class="tag-row"><div class="tag-row-main">
+                    <input type="number" min="1" value="${Number(t.threshold)}" class="tag-input-sm" style="width:56px;text-align:center;" onchange="updateMilestoneField(${Number(t.id)},'threshold',Number(this.value))">
+                    <input type="text" value="${escHtmlAttr(t.emoji)}" maxlength="12" class="tag-input-sm" style="width:44px;text-align:center;" onchange="updateMilestoneField(${Number(t.id)},'emoji',this.value)">
+                    <input type="text" value="${escHtmlAttr(t.label)}" class="tag-input-sm" style="flex:1;min-width:100px;" onchange="updateMilestoneField(${Number(t.id)},'label',this.value)">
+                    <button onclick="deleteMilestoneTier(${Number(t.id)})" style="background:none;border:1px solid #c62828;color:#c62828;padding:2px 6px;border-radius:6px;font-size:.72rem;cursor:pointer;">🗑️</button>
+                </div></div>`).join('') : `<div style="font-size:.7rem;color:#aaa;padding:6px 0;">Niciun prag configurat.</div>`}
         </div>`;
     }).join('');
+    if(arenaMilestoneScope==='career')el.insertAdjacentHTML('beforeend','<small style="color:#aaa">On Fire, Centurion, The Provider, The Wall, MVP King, Comeback, Loyal Player, Giant Slayer și Legend rămân realizări speciale permanente, cu pragurile inițiale.</small>');
 }
 
 async function addMilestoneTier(category){
@@ -2190,17 +2194,17 @@ async function addMilestoneTier(category){
 }
 
 async function updateMilestoneField(id,field,value){
-    const t=milestoneConfig.find(x=>x.id===id);if(!t)return;
-    t[field]=value;
-    try{await sb.from('milestone_config').update({[field]:value}).eq('id',id);}
-    catch(e){showToast('⚠️ '+e.message);}
+    const t=milestoneConfig.find(x=>Number(x.id)===id);if(!t)return;
+    if(field==='threshold'&&(!Number.isInteger(value)||value<1)){showToast('⚠️ Pragul trebuie să fie un număr întreg pozitiv.');buildMilestonesPanel();return;}
+    try{const {error}=await sb.from('milestone_config').update({[field]:value}).eq('id',id);if(error)throw error;t[field]=value;}
+    catch(e){showToast('⚠️ '+e.message);buildMilestonesPanel();}
 }
 
 async function deleteMilestoneTier(id){
     if(!confirm('Ștergi acest prag? Irecuperabil.')) return;
     try{
-        await sb.from('milestone_config').delete().eq('id',id);
-        milestoneConfig=milestoneConfig.filter(t=>t.id!==id);
+        const {error}=await sb.from('milestone_config').delete().eq('id',id);if(error)throw error;
+        milestoneConfig=milestoneConfig.filter(t=>Number(t.id)!==id);
         buildMilestonesPanel();
         showToast('✅ Prag șters!');
     }catch(e){showToast('⚠️ '+e.message);}
