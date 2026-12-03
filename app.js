@@ -363,6 +363,18 @@ async function onAuthSuccess(user) {
 }
 
 
+let arenaDynamicInFlight=null;
+async function arenaDynamicRefresh(quiet=false){
+ if(!db.players.some(p=>p.dynamicAvailable))return true;
+ if(arenaDynamicInFlight)return arenaDynamicInFlight;
+ arenaDynamicInFlight=(async()=>{try{
+  const state=await sb.from('arena_dynamic_state').select('revision,applied_revision').eq('id',1).maybeSingle();
+  if(state.error||!state.data)throw Error(state.error?.message||'Stare rating indisponibilă');
+  if(state.data.revision!==state.data.applied_revision){if(!isAdmin())throw Error('Recalculare necesară');const retry=await sb.rpc('arena_dr_refresh');if(retry.error||retry.data?.ok===false)throw Error(retry.error?.message||retry.data?.error||'Recalculare eșuată');}
+  const updated=await sb.from('players').select('id,arena_dynamic_rating,arena_dynamic_last_delta');if(updated.error)throw updated.error;
+  const dm=new Map((updated.data||[]).map(r=>[String(r.id),r]));db.players.forEach(p=>{const r=dm.get(String(p.id));if(r){p.dynamicRating=Number(r.arena_dynamic_rating)||0;p.dynamicLastDelta=Number(r.arena_dynamic_last_delta)||0;}});return true;
+ }catch(e){console.warn('Dynamic Rating:',e.message);if(!quiet)showToast('⚠️ Dynamic Rating neactualizat. Verifică Setări → Algoritm.');return false;}finally{arenaDynamicInFlight=null;}})();return arenaDynamicInFlight;
+}
 async function loadAll() {
     showLoading(true);
     try {
@@ -397,6 +409,7 @@ async function loadAll() {
         if (pe) throw pe;
 
         db.players = (playersRaw || []).map(rowToPlayer);
+        if (isAdmin() && db.players.some(p=>p.dynamicAvailable)) await arenaDynamicRefresh(false);
         const pushIdentity=identityPlayer(pushPlayerName,localStorage.getItem('pushPlayerId'));
         if(pushIdentity){pushPlayerName=pushIdentity.name;localStorage.setItem('pushPlayerName',pushIdentity.name);localStorage.setItem('pushPlayerId',String(pushIdentity.id));}
 
@@ -667,6 +680,7 @@ function rowToPlayer(p) {
         adminTags: p.admin_tags ? p.admin_tags.split(',').filter(Boolean) : [],
         adminRating: p.admin_rating != null ? parseFloat(p.admin_rating) : null,
         manualAttrs: p.manual_attrs || null,
+        dynamicRating: Number(p.arena_dynamic_rating)||0, dynamicLastDelta: Number(p.arena_dynamic_last_delta)||0, dynamicAvailable: Object.hasOwn(p,'arena_dynamic_rating'),
         totalGoals: p.total_goals||0,
         totalGoalsConceded: p.total_goals_conceded||0,
         totalPenaltyGoals: p.total_penalty_goals||0,
@@ -806,6 +820,7 @@ async function dbInsertMatchHistory(entry) {
     }).select().single();
     if (error) throw error;
     if(data) entry._dbId = data.id;
+    if(isAdmin())await arenaDynamicRefresh();
     return entry;
 }
 
@@ -1230,7 +1245,7 @@ function renderEaCard(p){
         </div>`;
     }).join('');
     const formStr = card.formDelta === 0 ? '' :
-        `<span style="font-size:.65rem;font-weight:700;color:${card.formDelta>0?'#1b7a43':'#b71c1c'};margin-left:6px;">${card.formDelta>0?'▲':'▼'}${Math.abs(card.formDelta)}</span>`;
+        `<span style="font-size:.65rem;font-weight:700;color:${card.formDelta>0?'#1b7a43':'#b71c1c'};margin-left:6px;">${card.formDelta>0?'▲':'▼'}${arenaDynamicText(card.formDelta)} dyn.</span>`;
     return `
     <div class="ea-card" style="background:rgba(255,255,255,.55);border:1px solid rgba(58,47,31,.12);border-radius:12px;padding:10px 12px;margin-top:8px;">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
@@ -1580,6 +1595,7 @@ function render(){
                     <div class="fifa-rating-col">
                         <div class="fifa-rating-num" style="color:${smartColor};">${smart}</div>
                         <div class="fifa-rating-lbl" style="color:${smartColor};font-size:.45rem;letter-spacing:.8px;">OVR</div>
+                        ${p.dynamicAvailable?`<div title="Base ${eaCardMini.baseOVR} · Dynamic ${arenaDynamicText(eaCardMini.dynamicRating)}" style="font-size:.58rem;font-weight:800;color:${arenaDynamicColor(eaCardMini.dynamicRating)};white-space:nowrap;">${arenaDynamicText(eaCardMini.dynamicRating)}</div>`:''}
                         <div class="form-row" style="margin-top:5px;justify-content:center;padding-top:4px;border-top:1px solid rgba(255,255,255,.05);">
                             ${dots5}
                         </div>
@@ -1669,7 +1685,7 @@ function updateTeamStats(){
     ['orange','green'].forEach(team=>{
         const pl = team==='orange' ? oPlayers : gPlayers;
         const n = pl.length;
-        const tot = pl.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0);
+        const tot = pl.reduce((s,p)=>s+eaGetPlayerCard(p).effectiveOVR,0);
         const avg = n ? (tot/n).toFixed(1) : '—';
         document.getElementById(`avg-${team}`).textContent=`★ ${avg}`;
         document.getElementById(`count-${team}`).textContent=`${n} jucători`;
@@ -1683,7 +1699,7 @@ function updateTeamStats(){
     const countWhiteEl = document.getElementById('count-white');
     if(countWhiteEl) countWhiteEl.textContent = `${wPlayers.length} jucători`;
     if(teamFormat===4 && wPlayers.length > 0){
-        const wTot = wPlayers.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0);
+        const wTot = wPlayers.reduce((s,p)=>s+eaGetPlayerCard(p).effectiveOVR,0);
         const wAvg = (wTot/wPlayers.length).toFixed(1);
         const avgElW = document.getElementById('avg-white');
         const barElW = document.getElementById('bar-white');
@@ -1699,7 +1715,7 @@ function updateTeamStats(){
     }
     // Show bench rating when 3-team mode
     if(threeTeamMode && bPlayers.length > 0){
-        const bTot = bPlayers.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0);
+        const bTot = bPlayers.reduce((s,p)=>s+eaGetPlayerCard(p).effectiveOVR,0);
         const bAvg = (bTot/bPlayers.length).toFixed(1);
         const avgEl = document.getElementById('avg-bench');
         const barEl = document.getElementById('bar-bench');
@@ -3028,7 +3044,7 @@ function computeWinChanceData(){
     const teams = slots.map(slot => {
         const players = db.players.filter(p => p.status === slot.key);
         const n = players.length;
-        const ovrAvg = n ? players.reduce((s,p)=>s+getSmartRating(p,{teammates:[]}),0)/n : 0;
+        const ovrAvg = n ? players.reduce((s,p)=>s+eaGetPlayerCard(p).effectiveOVR,0)/n : 0;
         // Medie atribute pe echipă, cu portarii MAPAȚI corect (nu ignorați):
         // outfield → Atac=(PAC+SHO)/2, Mijloc/Pasă=(PAS+DRI)/2, Apărare=DEF, Fizic=PHY.
         // portar    → Atac=0 (nu marchează goluri), Mijloc/Pasă=KIC (degajări/distribuție),
@@ -5367,7 +5383,7 @@ async function undoMatch() {
         await dbSaveNextMatch();
     } catch(e) { console.error('Undo DB error:', e); }
 
-    render();
+    await arenaDynamicRefresh();render();
     showToast('↩ Meci anulat!');
 }
 
@@ -5775,10 +5791,10 @@ function arenaBalancePlayers(){
     const absent=new Set((nm.absentIds||[]).map(String));
     return db.players.filter(p=>!arenaIsFixedGK(p.id)&&arenaV6GuestVisible(p)&&!absent.has(String(p.id))&&(confirmed.size||nm.date?confirmed.has(String(p.id)):arenaBalanceSlots().includes(p.status)||p.status==='bench'));
 }
-function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,db.nextMatch?.date,db.nextMatch?.time,teamFormat,arenaFixedGKConfig(),arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role,p.playstyles]),arenaBalanceOptions(),arenaConstraints().form]);}
+function arenaBalanceFingerprint(){return JSON.stringify([db.activeMatch,db.nextMatch?.date,db.nextMatch?.time,teamFormat,arenaFixedGKConfig(),arenaBalancePlayers().map(p=>String(p.id)).sort(),db.players.map(p=>[p.id,p.status,p.name,p.manualAttrs,p.positionPrimary,p.positionSecondary,p.role,p.playstyles,p.dynamicRating]),arenaBalanceOptions(),arenaConstraints().form]);}
 function arenaBalanceSnapshot(){
     const eligible=new Set(arenaBalancePlayers().map(p=>String(p.id))),form=arenaConstraints().form;
-    const players=db.players.map(p=>{const card=eaGetPlayerCard(p),rawGroup=getPlayerPrimaryGroup(p),fieldGK=arenaFixedGKOn()&&rawGroup==='GK'&&!arenaIsFixedGK(p.id),group=fieldGK?'MID':rawGroup,adj=Number(form[p.id])||0,attrs={...(fieldGK?eaComputeOutfieldAttributes(p):card.attrs),...(group==='GK'?{}:arenaExtraAttrs(p))};if(group!=='GK')for(const k of ['PAC','STA','WRK'])attrs[k]=Math.max(1,Math.min(99,attrs[k]+adj));return {id:p.id,name:p.name,group,rating:fieldGK?Math.round(.12*attrs.PAC+.10*attrs.SHO+.30*attrs.PAS+.25*attrs.DRI+.13*attrs.DEF+.10*attrs.PHY):card.currentOVR,attrs,playstyles:getPlayerPlaystyles(p),status:p.status,position:getPlayerPrimaryPos(p),secondary:p.positionSecondary,confidence:arenaV6Confidence(p)};});
+    const players=db.players.map(p=>{const card=eaGetPlayerCard(p),rawGroup=getPlayerPrimaryGroup(p),fieldGK=arenaFixedGKOn()&&rawGroup==='GK'&&!arenaIsFixedGK(p.id),group=fieldGK?'MID':rawGroup,adj=Number(form[p.id])||0,attrs={...(fieldGK?eaComputeOutfieldAttributes(p):card.attrs),...(group==='GK'?{}:arenaExtraAttrs(p))};if(group!=='GK')for(const k of ['PAC','STA','WRK'])attrs[k]=Math.max(1,Math.min(99,attrs[k]+adj));return {id:p.id,name:p.name,group,rating:fieldGK?arenaDynamicEffective(eaComputeBaseOVR({...p,positionPrimary:'CM'}).ovr,card.dynamicRating):card.effectiveOVR,attrs,playstyles:getPlayerPlaystyles(p),status:p.status,position:getPlayerPrimaryPos(p),secondary:p.positionSecondary,confidence:arenaV6Confidence(p)};});
     const ranked=players.filter(p=>eligible.has(String(p.id))&&p.group!=='GK').sort((a,b)=>b.rating-a.rating||String(a.id).localeCompare(String(b.id)));ranked.forEach((p,i)=>p.tier=Math.min(3,Math.floor(i*4/ranked.length)));
     const pairs={};for(const item of groupHistoryForDisplay(db.history).slice(0,8)){const seen=new Set();for(const h of item.rows)for(const names of [h.orangePlayers,h.greenPlayers,h.blackPlayers]){const ids=[...new Set((names||[]).map(n=>identityPlayer(n)?.id).filter(x=>x!=null))];for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)seen.add(ArenaBalance.key(ids[i],ids[j]));}for(const k of seen)pairs[k]=(pairs[k]||0)+1;}
     return {players,pairs};
@@ -5796,7 +5812,7 @@ let arenaV5Generating=false;
 async function doBalance(mode='smart'){
     if(arenaV5Generating)return;
     if(!isAdmin()||window._isLive||arenaAttendanceBusy||arenaMoveBusy)return showToast('⚠️ Echipele nu pot fi modificate acum.');
-    if(!arenaFixedGKValidate()||!arenaSyncReady())return;const eligible=arenaBalancePlayers();if(eligible.length<teamFormat)return showToast(`⚠️ Minim ${teamFormat} jucători eligibili.`);
+    if(!arenaFixedGKValidate()||!arenaSyncReady())return;if(!await arenaDynamicRefresh())return;const eligible=arenaBalancePlayers();if(eligible.length<teamFormat)return showToast(`⚠️ Minim ${teamFormat} jucători eligibili.`);
     const select=document.getElementById('arenaBalanceMode');if(select){if(mode)select.value=mode==='general'?'smart':mode;mode=select.value||'smart';}
     if(mode!== (db.nextMatch.planning?.mode||'smart')){try{await arenaSyncWrite({mode});}catch(e){return showToast(e.message);}}
     const snap=arenaBalanceSnapshot(),ids=new Set(eligible.map(p=>String(p.id))),pool=snap.players.filter(p=>ids.has(String(p.id)));
@@ -6711,6 +6727,7 @@ function recalculateAllPlayerStats() {
     // Salvează wins, games și match_history în DB pentru toți jucătorii afectați
     db.players.forEach(p => dbUpdatePlayer(p).catch(e => console.warn('recalc save:', e.message)));
     snapshotPlayerRatings();
+    if(isAdmin())arenaDynamicRefresh().then(ok=>{if(ok)render();});
     _antiSynergyPairs = getAntiSynergyPairs();
     _nemesisPairs = getNemesisPairs();
     renderLiveBalanceQuality();
@@ -6724,6 +6741,7 @@ function recalculateAllPlayerStats() {
 // momentele în care ratingul se poate schimba, fără să scrie la fiecare
 // simplu reload de pagină.
 async function snapshotPlayerRatings(){
+    if(db.players.some(p=>p.dynamicAvailable))return; // Dynamic history is server-owned.
     try {
         const rows = [];
         db.players.forEach(p => {
@@ -7037,5 +7055,5 @@ async function arenaSyncRefresh(){
  }catch(e){arenaSyncVerified=false;console.warn('sync refresh',e.message);arenaSyncStatus();return false;}
 }
 async function arenaImportLocal(){if(!isAdmin()||!arenaSyncReady()||window._isLive)return;const m=db.nextMatch;if(m.planning&&!confirm('Înlocuiești configurarea online a acestui meci cu selecțiile vechi de pe acest dispozitiv?'))return;if(!confirm('Importă formatul, portarii și blocările vechi de pe acest dispozitiv pentru meciul selectat?'))return;const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}');}catch(_){return {};}};const f=Number(localStorage.getItem('idx_teamformat'))||(localStorage.getItem('idx_3team')==='1'?3:teamFormat);const fmt=[2,3,4].includes(f)?f:2;const ck='arena-v5:'+String(currentUser?.id||'local')+':'+db.activeMatch+':'+String(m.date||'none')+':'+String(m.time||'')+':'+fmt;const legacyKey=(key)=>{if(localStorage.getItem(key)!=null)return key;const alt=key.replace(/(\d\d:\d\d)(:00)?(?=:|$)/,(_m,t,sec)=>sec?t:t+':00');return localStorage.getItem(alt)!=null?alt:key;};const gk=read(legacyKey(arenaFixedGKKey())),c=read(legacyKey(ck));try{await arenaSyncWrite({format:fmt,fixedKeepers:gk,constraints:{locks:c.locks||{},form:c.form||{}},startingBench:null},true);arenaApplyPlanning();render();showToast('Import reușit. Deschide același meci pe telefon.');}catch(e){showToast(e.message);}}
-window.addEventListener('focus',()=>arenaSyncRefresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)arenaSyncRefresh();});
+window.addEventListener('focus',()=>{arenaSyncRefresh();if(isAdmin()&&arenaDraggedPlayer===null&&!arenaMoveBusy&&!window._isLive)arenaDynamicRefresh(true).then(ok=>{if(ok&&arenaDraggedPlayer===null&&!arenaMoveBusy)render();});});document.addEventListener('visibilitychange',()=>{if(!document.hidden)arenaSyncRefresh();});
 init();

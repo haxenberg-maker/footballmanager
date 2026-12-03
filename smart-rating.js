@@ -615,10 +615,15 @@ function eaComputeFormDelta(p, context = {}){
  * (manual + bonus tag-uri), Form Rating, Current (=Base+Form),
  * atribute, weak foot/skill moves.
  */
+function arenaDynamicDelta(p){const v=Number(p?.dynamicRating??p?.arena_dynamic_rating??0);return Number.isFinite(v)?Math.max(-20,Math.min(20,v)):0;}
+function arenaDynamicEffective(base,delta){return Math.max(1,Math.min(99,Number(base)+Number(delta)));}
+function arenaDynamicText(v){v=Number(v)||0;return Math.abs(v)<.005?'0':(v>0?'+':'')+v.toFixed(2).replace(/\.?0+$/,'');}
+function arenaDynamicColor(v){return v>0?'#238660':v<0?'#b52e35':'#718078';}
 function eaGetPlayerCard(p, context = {}){
     const base = eaComputeBaseOVR(p);
-    const formResult = { delta:0, signals:[] }; // Historical statistics never modify OVR.
-    const current = Math.max(1, Math.min(99, base.ovr + formResult.delta));
+    const formResult = { delta:arenaDynamicDelta(p), signals:[] }; // Only the server Elo adjustment affects effective OVR.
+    const effective = arenaDynamicEffective(base.ovr,formResult.delta);
+    const current = Math.round(effective);
     const stars = base.isGk ? { skillMoves:1, weakFoot:3 } : eaComputeStarRatings(base.attrs);
     return {
         group: base.group,
@@ -627,6 +632,8 @@ function eaGetPlayerCard(p, context = {}){
         formDelta: formResult.delta,
         formSignals: formResult.signals,
         currentOVR: current,
+        effectiveOVR: effective,
+        dynamicRating: formResult.delta,
         attrs: base.attrs, // include _manual și _bonus per atribut
         skillMoves: stars.skillMoves,
         weakFoot: stars.weakFoot,

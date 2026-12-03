@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="smart-rating.js?v=20261130f"></script>
+<script src="smart-rating.js?v=20261203dr1"></script>
 <style>
 :root {
   /* surfaces */
@@ -2211,7 +2211,7 @@ function buildMatchStatsTabHtml(h, hasRounds, sessionRows){
         }).join('')}
     </div>` : `<div style="font-size:.72rem;color:#5b6577;">Niciun gol înregistrat.</div>`;
 
-    return `<div style="background:#1b2330;border-radius:9px;padding:11px 13px;border:1px solid #262f3f;">${timeBlockHtml}${contribHtml}</div>`;
+    return `<div style="background:#1b2330;border-radius:9px;padding:11px 13px;border:1px solid #262f3f;">${timeBlockHtml}${contribHtml}${arenaDynamicMatchHtml(rows)}</div>`;
 }
 
 // Randează ecranul complet de Detalii Meci în #matchDetailWrap — declanșat de
@@ -2738,68 +2738,13 @@ function withCurrentSeasonHistory(fn){
 }
 
 function computeOvrDeltaSinceLastMatch(){
-    // Doar sezonul curent — vezi withCurrentSeasonHistory. "Ultimul meci" trebuie
-    // să fie ultimul din sezonul curent, nu ultimul din tot istoricul (care ar
-    // putea fi din alt sezon dacă sezonul curent tocmai a început).
-    const seasonHistory = db.history.filter(h => !h.season);
-    const items = groupHistoryForDisplay(seasonHistory);
-    if (!items.length) return {};
-    const lastItem = items[0]; // cel mai recent meci/sesiune (sortat descrescător)
-    const lastIds = new Set(lastItem.rows.map(r=>r._dbId));
-    const historyBefore = seasonHistory.filter(h => !lastIds.has(h._dbId));
-
-    // Ce a adus ultimul meci/sesiune fiecărui jucător implicat — scădem asta
-    // din statisticile curente ca să reconstituim starea de "înainte".
-    const deltas = {};
-    const ensure = n => deltas[n] || (deltas[n] = {games:0,wins:0,goals:0,potm:0,mvp:0});
-    lastItem.rows.forEach(row => {
-        const participants = [...(row.orangePlayers||[]), ...(row.greenPlayers||[]), ...(row.blackPlayers||[])];
-        participants.forEach(name => {
-            const d = ensure(name);
-            d.games++;
-            if (playerWonMatch(row, name) === true) d.wins++;
-            d.goals += (row.playerGoals?.[name]||0);
-        });
-    });
-    const { winnerId: potmWinnerId } = computePotmWinnerForRows(lastItem.rows);
-    if (potmWinnerId != null) {
-        const pl = db.players.find(x=>x.id===potmWinnerId);
-        if (pl) ensure(pl.name).potm = 1;
-    }
-    const mvpWinner = computeSessionMvpWinner([...lastItem.rows].reverse());
-    if (mvpWinner) ensure(mvpWinner.name).mvp = 1;
-
-    // eaComputeFormDelta/getActivityMultiplier citesc db.history global (fereastra
-    // "ultimele 8 meciuri") — îl schimbăm temporar, recalculăm, apoi îl refacem.
-    const savedHistory = db.history;
-    db.history = historyBefore;
-    const beforeRanked = db.players
-        .map(p => {
-            const d = deltas[p.name] || {games:0,wins:0,goals:0,potm:0,mvp:0};
-            return {
-                name: p.name,
-                snap: { ...p,
-                    games: Math.max(0, p.games - d.games),
-                    wins: Math.max(0, p.wins - d.wins),
-                    totalGoals: Math.max(0, (p.totalGoals||0) - d.goals),
-                    potmCount: Math.max(0, (p.potmCount||0) - d.potm),
-                    mvpCount: Math.max(0, (p.mvpCount||0) - d.mvp),
-                }
-            };
-        })
-        .filter(x => x.snap.games > 0) // n-a jucat încă niciun meci "înainte" → nu intră în comparație
-        .map(x => ({ name: x.name, ovr: eaGetPlayerCard(x.snap).currentOVR }))
-        .sort((a,b) => b.ovr - a.ovr);
-    db.history = savedHistory;
-
-    const result = {};
-    beforeRanked.forEach((r,i) => { result[r.name] = { rank: i+1, ovr: r.ovr }; });
-    return result;
+    const hist=db.dynamicHistory||[],seq=hist.reduce((n,r)=>Math.max(n,Number(r.sequence_no)||0),0),last=new Map(hist.filter(r=>Number(r.sequence_no)===seq).map(r=>[String(r.player_id),Number(r.before_value)]));
+    const list=db.players.filter(p=>p.games>0||hist.some(r=>String(r.player_id)===String(p.id))).map(p=>({p,ovr:arenaDynamicEffective(eaComputeBaseOVR(p).ovr,last.has(String(p.id))?last.get(String(p.id)):arenaDynamicDelta(p))})).sort((a,b)=>b.ovr-a.ovr);
+    return Object.fromEntries(list.map((r,i)=>[r.p.name,{rank:i+1,ovr:r.ovr,delta:Number(r.p.dynamicLastDelta)||0}]));
 }
-
 function renderOvrLeaderboard(wrap){
     if (!wrap) return;
-    const active = db.players.filter(p => p.games > 0);
+    const active = db.players.filter(p => p.games > 0 || (db.dynamicHistory||[]).some(r=>String(r.player_id)===String(p.id)));
     if (!active.length){
         wrap.innerHTML = '<div class="match-empty">Niciun jucător activ încă.</div>';
         return;
@@ -2808,12 +2753,12 @@ function renderOvrLeaderboard(wrap){
     // de aici iese diferit de cel din app.js pentru același jucător.
     const ranked = withCurrentSeasonHistory(() => active
         .map(p => ({ p, card: eaGetPlayerCard(p) }))
-        .sort((a,b) => b.card.currentOVR - a.card.currentOVR));
+        .sort((a,b) => b.card.effectiveOVR - a.card.effectiveOVR));
     const beforeMap = computeOvrDeltaSinceLastMatch();
     const top10 = ranked.slice(0, 10);
 
     const medals = ['🥇','🥈','🥉'];
-    wrap.innerHTML = '<div style="font-size:.72rem;color:#8b96a8;margin-bottom:10px;">Top 10 după Overall Rating (Current OVR) — restul jucătorilor nu sunt afișați public.</div>'
+    wrap.innerHTML = '<div style="font-size:.72rem;color:#8b96a8;margin-bottom:10px;">Top 10 după OVR efectiv · poziția față de ultima confruntare; ajustarea față de ultimul meci jucat individual. Dynamic Rating include toate sezoanele.</div>'
         + top10.map((r, i) => {
         const { p, card } = r;
         const currentRank = i + 1;
@@ -2824,7 +2769,7 @@ function renderOvrLeaderboard(wrap){
         // dacă partea lui s-a schimbat față de meciul anterior.
         let rankTrend = '', ovrTrend = '';
         if (before) {
-            const ovrDelta = card.currentOVR - before.ovr;
+            const ovrDelta = before.delta;
             const rankDelta = before.rank - currentRank; // pozitiv = a urcat în clasament (poziție mai mică)
             if (rankDelta !== 0) {
                 const up = rankDelta > 0;
@@ -2832,14 +2777,14 @@ function renderOvrLeaderboard(wrap){
             }
             if (ovrDelta !== 0) {
                 const up = ovrDelta > 0;
-                ovrTrend = `<span style="color:${up?'#34d399':'#ef4444'};font-weight:700;font-size:.72rem;white-space:nowrap;">${up?'▲':'▼'} ${up?'+':''}${ovrDelta}</span>`;
+                ovrTrend = `<span style="color:${up?'#34d399':'#ef4444'};font-weight:700;font-size:.72rem;white-space:nowrap;">${up?'▲':'▼'} ${arenaDynamicText(ovrDelta)}</span>`;
             }
         }
         return `<div class="match-card${isMe?' row-highlight':''}" style="padding:12px 16px;${isMe?'background:rgba(91,127,255,.10);':''}">
             <div style="display:flex;align-items:center;gap:10px;">
                 <span style="font-family:'Bebas Neue',sans-serif;font-size:1.1rem;min-width:30px;text-align:center;color:${medals[i]?'var(--star)':'#8b96a8'};">${medals[i]||'#'+(i+1)}</span>
                 ${rankTrend}
-                <span style="font-weight:700;color:#f3f6fa;flex:1;">${p.name}${isMe?' 📍':''}</span>
+                <span style="font-weight:700;color:#f3f6fa;flex:1;">${p.name}${isMe?' 📍':''}<small style="display:block;color:#8b96a8;font-size:.68rem;">Base ${card.baseOVR} · <b style="color:${arenaDynamicColor(card.dynamicRating)}">Dyn ${arenaDynamicText(card.dynamicRating)}</b></small></span>
                 <span style="font-family:'Bebas Neue',sans-serif;font-size:1.3rem;color:#f3f6fa;">${card.currentOVR}</span>
                 ${ovrTrend}
             </div>
@@ -3645,6 +3590,25 @@ function formatIsoDateShort(iso){
 // externă), construit din db.ratingHistory[p.id] (populat în loadAll() din
 // tabela player_rating_history, scrisă automat de snapshotPlayerRatings()
 // în app.js de fiecare dată când ratingul se schimbă efectiv).
+function arenaDynamicProfileHtml(p){
+ const c=eaGetPlayerCard(p), rows=(db.dynamicHistory||[]).filter(r=>String(r.player_id)===String(p.id));
+ const status=!db.dynamicState?'Dynamic Rating indisponibil. Verifică migrarea SQL.':db.dynamicState.revision!==db.dynamicState.applied_revision?'Rating în așteptarea recalculării.':`${db.dynamicState.processed} confruntări procesate · ${db.dynamicState.skipped} omise`;
+ const fmt=v=>arenaDynamicText(Number(v));
+ const points=[{v:0},...rows.map(r=>({v:Number(r.after_value)}))];
+ const W=600,H=150,x=i=>30+550*i/Math.max(1,points.length-1),y=v=>12+(20-v)*3;
+ const path=points.map((r,i)=>`${i?'L':'M'}${x(i)},${y(r.v)}`).join(' ');
+ return `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;text-align:center;">
+ <div><small>Base</small><div style="font-size:1.45rem;font-weight:800;">${c.baseOVR}</div></div><div><small>Dynamic</small><div style="font-size:1.45rem;font-weight:800;color:${arenaDynamicColor(c.dynamicRating)};">${fmt(c.dynamicRating)}</div></div><div><small>Efectiv</small><div style="font-size:1.45rem;font-weight:800;">${c.effectiveOVR.toFixed(2)}</div></div></div>
+ <div style="font-size:.68rem;color:var(--ink-dim);margin:7px 0;">Toate sezoanele · ${escapeHtml(status)}</div>
+ ${rows.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;"><text x="3" y="16" font-size="10" fill="currentColor">+20</text><text x="12" y="76" font-size="10" fill="currentColor">0</text><text x="3" y="136" font-size="10" fill="currentColor">−20</text><line x1="30" x2="580" y1="72" y2="72" stroke="currentColor" opacity=".2" stroke-dasharray="4 4"/><path d="${path}" fill="none" stroke="#29a67e" stroke-width="2.5"/>${points.map((p,i)=>`<circle cx="${x(i)}" cy="${y(p.v)}" r="2.4" fill="#29a67e"><title>${fmt(p.v)}</title></circle>`).join('')}</svg>`:'<p style="font-size:.76rem;">Niciun rezultat eligibil încă.</p>'}
+ ${rows.length?`<details open><summary style="cursor:pointer;font-weight:700;font-size:.78rem;">Ultimele ajustări (${rows.length})</summary><div style="max-height:300px;overflow:auto;">${[...rows].reverse().map(r=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:.73rem;"><span>${escapeHtml(r.match_date||formatIsoDateShort(r.played_at))} · ${r.fixed_keeper?'🧤 ':''}${Number(r.outcome)===1?'Victorie':Number(r.outcome)===0?'Înfrângere':Number(r.outcome)===.5?'Egal':'Ture ponderate'}${r.approximate?' ≈':''}<small style="display:block;color:var(--ink-dim);">${fmt(r.before_value)} → ${fmt(r.after_value)}</small></span><b style="color:${arenaDynamicColor(Number(r.delta))}">${fmt(r.delta)}</b></div>`).join('')}</div></details>`:''}<p style="font-size:.65rem;color:var(--ink-dim);">≈ Rating de bază estimat pentru istoricul fără snapshot. Golurile și assisturile nu influențează formula.</p>`;
+}
+function arenaDynamicMatchHtml(rows){
+ const ids=new Set(rows.map(r=>String(r._dbId))), all=(db.dynamicHistory||[]).filter(r=>ids.has(String(r.match_id)));
+ if(!all.length)return '<p style="font-size:.7rem;color:#8b96a8;margin-top:12px;">Dynamic Rating: fără ajustări disponibile pentru acest meci.</p>';
+ const group=new Map();for(const r of all){const id=String(r.player_id),p=db.players.find(p=>String(p.id)===id);if(!group.has(id))group.set(id,{name:p?.name||id,delta:0,keeper:r.fixed_keeper,approx:false});const x=group.get(id);x.delta+=Number(r.delta)||0;x.approx||=r.approximate;}
+ return `<details style="margin-top:14px;" open><summary style="font-weight:700;font-size:.8rem;cursor:pointer;">📈 Dynamic Rating · ajustări pe confruntare</summary>${[...group.values()].sort((a,b)=>b.delta-a.delta).map(r=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #303a45;font-size:.74rem;"><span>${r.keeper?'🧤 ':''}${escapeHtml(r.name)}${r.approx?' ≈':''}</span><b style="color:${arenaDynamicColor(r.delta)}">${arenaDynamicText(r.delta)}</b></div>`).join('')}</details>`;
+}
 function buildRatingHistoryChart(p){
     const points = (db.ratingHistory && db.ratingHistory[p.id]) || [];
     if (points.length < 2) {
@@ -3788,10 +3752,10 @@ function renderPlayerProfile(name){
     const before = computeOvrDeltaSinceLastMatch()[p.name];
     let trendHtml = '';
     if (before) {
-        const delta = rating - before.ovr;
+        const delta = before.delta;
         const color = delta>0 ? '#34d399' : delta<0 ? '#ef4444' : 'var(--ink-faint)';
         const arrow = delta>0 ? '↑' : delta<0 ? '↓' : '—';
-        trendHtml = `<div class="pp-trend" style="color:${color};">${arrow} ${delta>0?'+':''}${delta} față de meciul anterior</div>`;
+        trendHtml = `<div class="pp-trend" style="color:${color};">${arrow} ${arenaDynamicText(delta)} la ultimul meci jucat</div>`;
     }
 
     const scopeHist = ppScopeHistory();
@@ -3839,7 +3803,7 @@ function renderPlayerProfile(name){
 
         <div class="stats-section" style="margin-bottom:14px;">
             <div class="pp-section-title">📈 EVOLUȚIE RATING</div>
-            ${buildRatingHistoryChart(p)}
+            ${arenaDynamicProfileHtml(p)}
         </div>
 
         <div class="pp-row2">
@@ -4951,6 +4915,7 @@ function rowToPlayer(p) {
         adminTags: p.admin_tags ? p.admin_tags.split(',').filter(Boolean) : [],
         adminRating: p.admin_rating != null ? parseFloat(p.admin_rating) : null,
         manualAttrs: p.manual_attrs || null,
+        dynamicRating: Number(p.arena_dynamic_rating)||0, dynamicLastDelta: Number(p.arena_dynamic_last_delta)||0, dynamicAvailable: Object.hasOwn(p,'arena_dynamic_rating'),
         playstyles:normalizePlaystyles(p.playstyles),
         totalGoals: p.total_goals||0,
         totalGoalsConceded: p.total_goals_conceded||0,
@@ -4994,7 +4959,7 @@ async function loadAll(){
         // bordaVotes/mvpWinCount/mvpLossCount nu mai erau folosite nicăieri în
         // pagină (cod mort, doar tăiau timp din load).
         const [
-            tagsRes, algoRes, playersRes, histRes, goalsRes, potmRes, awardsRes, milestoneRes, ratingHistRes
+            tagsRes, algoRes, playersRes, histRes, goalsRes, potmRes, awardsRes, milestoneRes, ratingHistRes, dynamicHistRes, dynamicStateRes
             // ^ milestoneRes = loadMilestoneConfig() (poziția 8). Fără el, ratingHistRes primea
             // rezultatul lui loadMilestoneConfig (undefined) în loc de player_rating_history.
         ] = await Promise.allSettled([
@@ -5013,8 +4978,11 @@ async function loadAll(){
             // jucător să poată desena graficul sincron, fără un query separat
             // la fiecare deschidere de profil.
             fetchAllRows(() => sb.from('player_rating_history').select('player_id,rating,created_at').order('created_at',{ascending:true})),
+            fetchAllRows(() => sb.from('arena_dynamic_history').select('*').order('sequence_no').order('player_id')),
+            sb.from('arena_dynamic_state').select('revision,applied_revision,processed,skipped,rebuilt_at').eq('id',1).maybeSingle(),
         ]);
         const dataOf = r => r.status==='fulfilled' ? (r.value?.data ?? null) : null;
+        db.dynamicHistory=dataOf(dynamicHistRes)||[];db.dynamicState=dataOf(dynamicStateRes);
 
         // tags_config
         tagsConfig = dataOf(tagsRes) || [];
