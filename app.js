@@ -2752,69 +2752,25 @@ async function nukeAll(){
     });
 }
 
+// V8.5: all exports share the same roster, including format 3/4 and fixed goalkeepers.
+function arenaExportRoster(){
+    const fixed=arenaFixedGKOn();
+    if(fixed&&!arenaFixedGKValidate())return null;
+    const teams=arenaBalanceSlots().map((key,i)=>({key,name:teamNames[key]||('Echipa '+(i+1)),color:teamColors[key]||'#697581',emoji:['🟠','🟢','⚫','⚪'][i],players:db.players.filter(p=>p.status===key&&(!fixed||!arenaIsFixedGK(p.id))).sort((a,b)=>getSmartRating(b)-getSmartRating(a))}));
+    if(!teams[0].players.length&&!teams[1].players.length){showToast('⚠️ Nicio echipă formată!');return null;}
+    const keepers=fixed?['orange','green'].map((key,i)=>({name:db.players.find(p=>String(p.id)===String(arenaFixedGKConfig()[key]))?.name||'—',label:'Poarta '+(i+1)})):[];
+    return {teams,keepers};
+}
+function arenaExportKeeperText(keepers,emoji=true){return keepers.length?'\n\n'+(emoji?'🧤 ':'')+'Portari permanenți (porți fixe)\n'+keepers.map(k=>k.label+': '+k.name).join('\n'):'';}
+function arenaExportRole(p){return POSITIONS[getPlayerPrimaryPos(p)]?.emoji||'·';}
 function copyTeams(){
-    document.getElementById('balancePopup').classList.remove('show');
-    if(arenaFixedGKOn()){
-        if(!arenaFixedGKValidate())return;
-        const c=arenaFixedGKConfig(),lines=['⚽ 3 echipe · 2 portari ficși'];
-        for(const [i,k] of ['orange','green'].entries())lines.push('🧤 Poarta '+(i+1)+': '+db.players.find(p=>String(p.id)===c[k])?.name);
-        for(const k of ['orange','green','bench'])lines.push('',teamNames[k]||k,...db.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id)).map(p=>'• '+p.name));
-        copyTextToClipboard(lines.join('\n'));return;
-    }
-
-    const oP = db.players.filter(p=>p.status==='orange');
-    const gP = db.players.filter(p=>p.status==='green');
-
-    if (!oP.length && !gP.length) { showToast('⚠️ Nu există jucători în echipe!'); return; }
-
-    // Sort each team by rating descending
-    const sortBySmart   = (a,b) => getSmartRating(b)   - getSmartRating(a);
-    const sortByGeneral = (a,b) => getGeneralAvg(b)     - getGeneralAvg(a);
-
-    // Win chance calculation
-    const oSmartAvg = oP.length ? oP.reduce((s,p)=>s+getSmartRating(p),0)/oP.length : 0;
-    const gSmartAvg = gP.length ? gP.reduce((s,p)=>s+getSmartRating(p),0)/gP.length : 0;
-    const oGenAvg   = oP.length ? oP.reduce((s,p)=>s+getGeneralAvg(p),0)/oP.length   : 0;
-    const gGenAvg   = gP.length ? gP.reduce((s,p)=>s+getGeneralAvg(p),0)/gP.length   : 0;
-
-    const totalSmart = oSmartAvg + gSmartAvg || 1;
-    const totalGen   = oGenAvg   + gGenAvg   || 1;
-    const oChanceSmart   = Math.round(oSmartAvg/totalSmart*100);
-    const gChanceSmart   = 100 - oChanceSmart;
-    const oChanceGeneral = Math.round(oGenAvg/totalGen*100);
-    const gChanceGeneral = 100 - oChanceGeneral;
-
-    // Format player line with rating
-    const fmtSmart   = (p,i) => `  ${i+1}. ${p.name} (★${getSmartRating(p)})`;
-    const fmtGeneral = (p,i) => `  ${i+1}. ${p.name} (⭐${getGeneralAvg(p).toFixed(1)})`;
-
-    const oSmart = [...oP].sort(sortBySmart);
-    const gSmart = [...gP].sort(sortBySmart);
-    const oGen   = [...oP].sort(sortByGeneral);
-    const gGen   = [...gP].sort(sortByGeneral);
-
-    const today = new Date().toLocaleDateString('ro-RO', {day:'numeric',month:'long',year:'numeric'});
-
-    const text = [
-        `⚽ ECHIPE ${today}`,
-        '',
-        `━━━ V1 — OVR ━━━`,
-        `${teamNames.orange} (★${oSmartAvg.toFixed(1)}) — ${oChanceSmart}% șanse câștig`,
-        oSmart.map(fmtSmart).join('\n'),
-        '',
-        `${teamNames.green} (★${gSmartAvg.toFixed(1)}) — ${gChanceSmart}% șanse câștig`,
-        gSmart.map(fmtSmart).join('\n'),
-        '',
-        `━━━ V2 — Rating General ━━━`,
-        `${teamNames.orange} (⭐${oGenAvg.toFixed(1)}) — ${oChanceGeneral}% șanse câștig`,
-        oGen.map(fmtGeneral).join('\n'),
-        '',
-        `${teamNames.green} (⭐${gGenAvg.toFixed(1)}) — ${gChanceGeneral}% șanse câștig`,
-        gGen.map(fmtGeneral).join('\n'),
-        '',
-        `📱 Arena Friends FC`
-    ].join('\n');
-
+    document.getElementById('balancePopup')?.classList.remove('show');
+    const data=arenaExportRoster();if(!data)return;
+    const sections=[['OVR',p=>Number(getSmartRating(p))],['Rating general',p=>Number(getGeneralAvg(p))]];
+    const text=['⚽ ECHIPE '+new Date().toLocaleDateString('ro-RO'),...sections.map(([title,rating])=>{
+        const avgs=data.teams.map(t=>t.players.length?t.players.reduce((sum,p)=>sum+rating(p),0)/t.players.length:0);
+        return '\n━━━ '+title+' ━━━\n'+data.teams.map((t,i)=>t.emoji+' '+t.name+' ('+t.players.length+') · ★'+avgs[i].toFixed(2)+'\n'+[...t.players].sort((a,b)=>rating(b)-rating(a)).map((p,n)=>'  '+(n+1)+'. '+p.name+' (★'+rating(p).toFixed(1)+')').join('\n')).join('\n\n');
+    })].join('\n')+arenaExportKeeperText(data.keepers)+'\n\nArena Friends FC';
     return copyTextToClipboard(text);
 }
 
@@ -2911,44 +2867,10 @@ function startEditTeamName(side){
 
 // ── Export teams as copyable text ─────────────────────────────────
 function exportTeamsText(){
-    document.getElementById('balancePopup').classList.remove('show');
-    const orange = db.players.filter(p=>p.status==='orange');
-    const green  = db.players.filter(p=>p.status==='green');
-    if(!orange.length && !green.length){ showToast('⚠️ Nicio echipă formată!'); return; }
-
-    const fmtEmoji = (players) => players
-        .sort((a,b)=>getSmartRating(b)-getSmartRating(a))
-        .map(p=>{
-            const role = getPlayerPrimaryPos(p)?POSITIONS[getPlayerPrimaryPos(p)].emoji+' ':' ';
-            return '  '+role+p.name;
-        }).join('\n');
-
-    const fmtRaw = (players) => players
-        .sort((a,b)=>getSmartRating(b)-getSmartRating(a))
-        .map(p => '  '+p.name)
-        .join('\n');
-
-    const bench3 = threeTeamMode ? db.players.filter(p=>p.status==='bench') : [];
-    const team4  = teamFormat===4 ? db.players.filter(p=>p.status==='white') : [];
-
-    const textEmoji =
-        '🟠 '+teamNames.orange+' ('+orange.length+')'+'\n'+
-        fmtEmoji(orange)+
-        '\n\nvs\n\n'+
-        '🟢 '+teamNames.green+' ('+green.length+')'+'\n'+
-        fmtEmoji(green)+
-        (bench3.length ? '\n\n⏳ '+(teamNames.bench||'Echipa 3')+' ('+bench3.length+')\n'+fmtEmoji(bench3) : '')+
-        (team4.length ? '\n\n⚪ '+(teamNames.white||'Echipa 4')+' ('+team4.length+')\n'+fmtEmoji(team4) : '');
-
-    const textRaw =
-        teamNames.orange.toUpperCase()+' ('+orange.length+')'+'\n'+
-        fmtRaw(orange)+
-        '\n\nvs\n\n'+
-        teamNames.green.toUpperCase()+' ('+green.length+')'+'\n'+
-        fmtRaw(green)+
-        (bench3.length ? '\n\nvs\n\n'+(teamNames.bench||'ECHIPA 3').toUpperCase()+' ('+bench3.length+')\n'+fmtRaw(bench3) : '')+
-        (team4.length ? '\n\nvs\n\n'+(teamNames.white||'ECHIPA 4').toUpperCase()+' ('+team4.length+')\n'+fmtRaw(team4) : '');
-
+    document.getElementById('balancePopup')?.classList.remove('show');
+    const data=arenaExportRoster();if(!data)return;
+    const textEmoji=data.teams.map(t=>t.emoji+' '+t.name+' ('+t.players.length+')\n'+t.players.map(p=>'  '+arenaExportRole(p)+' '+p.name).join('\n')).join('\n\nvs\n\n')+arenaExportKeeperText(data.keepers);
+    const textRaw=data.teams.map(t=>t.name.toUpperCase()+' ('+t.players.length+')\n'+t.players.map(p=>'  '+p.name).join('\n')).join('\n\nvs\n\n')+arenaExportKeeperText(data.keepers,false);
     window._exportRaw = textRaw;
     const overlay=document.createElement('div');
     overlay.className='arena-export-overlay';
@@ -2967,75 +2889,17 @@ function exportTeamsText(){
     overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
 }
 
-function exportTeamsTable() {
-    document.getElementById('balancePopup').classList.remove('show');
-    const orange = db.players.filter(p => p.status === 'orange').sort((a,b) => getSmartRating(b)-getSmartRating(a));
-    const green  = db.players.filter(p => p.status === 'green').sort((a,b)  => getSmartRating(b)-getSmartRating(a));
-    const bench3 = threeTeamMode ? db.players.filter(p => p.status === 'bench').sort((a,b) => getSmartRating(b)-getSmartRating(a)) : [];
-    if (!orange.length && !green.length) { showToast('⚠️ Nicio echipă formată!'); return; }
-
-    const fmtPlayer = (p) => {
-        const role = getPlayerPrimaryPos(p) ? POSITIONS[getPlayerPrimaryPos(p)].emoji : '·';
-        const rating = getSmartRating(p);
-        return `<tr>
-            <td style="padding:5px 8px;font-weight:700;">${role} ${p.name}</td>
-            <td style="padding:5px 8px;text-align:right;font-family:'Bebas Neue',sans-serif;font-size:.95rem;color:#7d6849;">${rating}★</td>
-        </tr>`;
-    };
-
-    const colStyle = (hex) => `background:${hex}22;border-radius:10px;overflow:hidden;border:1px solid ${hex}44;`;
-    const hdStyle  = (hex) => `background:${hex};color:${getContrastColorIdx(hex)};padding:8px 12px;font-family:'Bebas Neue',sans-serif;font-size:1rem;letter-spacing:2px;`;
-    const avgO = orange.reduce((s,p)=>s+getSmartRating(p),0)/Math.max(orange.length,1);
-    const avgG = green.reduce((s,p)=>s+getSmartRating(p),0)/Math.max(green.length,1);
-    const avgB = bench3.length ? bench3.reduce((s,p)=>s+getSmartRating(p),0)/bench3.length : 0;
-
-    const cols = threeTeamMode
-        ? [`<td style="width:33%;vertical-align:top;padding:6px;">
-               <div style="${colStyle(teamColors.orange)}">
-                   <div style="${hdStyle(teamColors.orange)}">${teamNames.orange} (${orange.length})</div>
-                   <table style="width:100%;border-collapse:collapse;">${orange.map(fmtPlayer).join('')}</table>
-                   <div style="padding:4px 8px 6px;font-size:.62rem;color:#6b5840;text-align:right;">Avg ★${avgO.toFixed(2)}</div>
-               </div></td>`,
-           `<td style="width:33%;vertical-align:top;padding:6px;">
-               <div style="${colStyle(teamColors.green)}">
-                   <div style="${hdStyle(teamColors.green)}">${teamNames.green} (${green.length})</div>
-                   <table style="width:100%;border-collapse:collapse;">${green.map(fmtPlayer).join('')}</table>
-                   <div style="padding:4px 8px 6px;font-size:.62rem;color:#6b5840;text-align:right;">Avg ★${avgG.toFixed(2)}</div>
-               </div></td>`,
-           `<td style="width:33%;vertical-align:top;padding:6px;">
-               <div style="${colStyle(teamColors.bench||'#111111')}">
-                   <div style="${hdStyle(teamColors.bench||'#111111')}">${teamNames.bench||'Echipa 3'} (${bench3.length})</div>
-                   <table style="width:100%;border-collapse:collapse;">${bench3.map(fmtPlayer).join('')}</table>
-                   <div style="padding:4px 8px 6px;font-size:.62rem;color:#6b5840;text-align:right;">Avg ★${avgB.toFixed(2)}</div>
-               </div></td>`].join('')
-        : [`<td style="width:50%;vertical-align:top;padding:6px;">
-               <div style="${colStyle(teamColors.orange)}">
-                   <div style="${hdStyle(teamColors.orange)}">${teamNames.orange} (${orange.length})</div>
-                   <table style="width:100%;border-collapse:collapse;">${orange.map(fmtPlayer).join('')}</table>
-                   <div style="padding:4px 8px 6px;font-size:.62rem;color:#6b5840;text-align:right;">Avg ★${avgO.toFixed(2)}</div>
-               </div></td>`,
-           `<td style="width:50%;vertical-align:top;padding:6px;">
-               <div style="${colStyle(teamColors.green)}">
-                   <div style="${hdStyle(teamColors.green)}">${teamNames.green} (${green.length})</div>
-                   <table style="width:100%;border-collapse:collapse;">${green.map(fmtPlayer).join('')}</table>
-                   <div style="padding:4px 8px 6px;font-size:.62rem;color:#6b5840;text-align:right;">Avg ★${avgG.toFixed(2)}</div>
-               </div></td>`].join('');
-
-    const tableHtml = `<table style="width:100%;border-collapse:collapse;font-family:'Rajdhani',sans-serif;font-size:.82rem;color:#4a3c28;"><tr>${cols}</tr></table>`;
-
-    const overlay = document.createElement('div');
-    overlay.className='arena-export-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:1100;display:flex;align-items:center;justify-content:center;padding:12px;';
-    overlay.innerHTML = `
-        <div style="background:#fffaf0;width:100%;max-width:640px;border-radius:14px;border:1px solid #e3d3ac;overflow:hidden;max-height:90vh;display:flex;flex-direction:column;">
-            <div style="padding:12px 16px;border-bottom:1px solid #e3d3ac;display:flex;align-items:center;justify-content:space-between;">
-                <span style="font-family:'Bebas Neue',sans-serif;font-size:1rem;letter-spacing:2px;color:#3a2f1f;">📊 Tabelă Echipe</span>
-                <button onclick="this.closest('div[style*=fixed]').remove()" style="background:none;border:1px solid #dcc89a;color:#7d6849;padding:4px 10px;border-radius:6px;cursor:pointer;">✕</button>
-            </div>
-            <div style="overflow-y:auto;padding:4px;">${tableHtml}</div>
-        </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+function exportTeamsTable(){
+    document.getElementById('balancePopup')?.classList.remove('show');
+    const data=arenaExportRoster();if(!data)return;
+    const overlay=document.createElement('div');overlay.className='arena-export-overlay';overlay.style.cssText='position:fixed;inset:0;background:#102f30b0;display:flex;align-items:center;justify-content:center;';
+    overlay.innerHTML='<div style="background:#fff;width:100%;max-width:760px;"><div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom:1px solid #dce7e1;color:#18332e"><strong>📊 Tabelă echipe</strong><button type="button" aria-label="Închide tabela" style="background:#edf4f0;color:#18332e;border:0;border-radius:8px" onclick="this.closest(\'.arena-export-overlay\').remove()">×</button></div><div class="v85-team-table"></div></div>';
+    const grid=overlay.querySelector('.v85-team-table');
+    for(const t of data.teams){const card=document.createElement('article'),h=document.createElement('header');h.style.background=t.color;h.style.color=getContrastColorIdx(t.color);h.textContent=t.name+' ('+t.players.length+')';card.append(h);
+        for(const p of t.players){const row=document.createElement('div');row.className='v85-row';const name=document.createElement('span'),r=document.createElement('span');name.textContent=arenaExportRole(p)+' '+p.name;r.textContent=Number(getSmartRating(p)).toFixed(1)+' ★';row.append(name,r);card.append(row);}
+        const row=document.createElement('div');row.className='v85-row';row.textContent='OVR mediu: '+(t.players.length?t.players.reduce((sum,p)=>sum+Number(getSmartRating(p)),0)/t.players.length:0).toFixed(2);card.append(row);grid.append(card);}
+    if(data.keepers.length){const note=document.createElement('div');note.className='v85-gk-note';note.textContent=arenaExportKeeperText(data.keepers).trim();grid.append(note);}
+    document.body.append(overlay);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -5399,69 +5263,22 @@ async function undoMatch() {
 }
 
 // ── Export echipe ca imagine ──
-async function exportTeamsImage() {
-    const o = db.players.filter(p=>p.status==='orange');
-    const g = db.players.filter(p=>p.status==='green');
-    if (!o.length && !g.length) { showToast('⚠️ Nu există jucători în echipe!'); return; }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = 800; canvas.height = 440;
-    const ctx = canvas.getContext('2d');
-
-    // Background
-    ctx.fillStyle = '#f7ecd9';
-    ctx.fillRect(0, 0, 800, 440);
-
-    // Title
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 28px Bebas Neue, sans-serif';
-    ctx.letterSpacing = '4px';
-    const title = document.getElementById('clubTitle')?.textContent || 'Arena Friends FC';
-    ctx.fillText(title.toUpperCase(), 40, 50);
-
-    ctx.font = '14px Rajdhani, sans-serif';
-    ctx.fillStyle = '#555';
-    ctx.fillText(new Date().toLocaleDateString('ro-RO'), 40, 72);
-
-    // Orange team
-    ctx.fillStyle = '#9c4f00';
-    ctx.font = 'bold 18px Bebas Neue, sans-serif';
-    ctx.fillText('🟠 ECHIPA PORTOCALIE', 40, 110);
-    ctx.fillStyle = '#666';
-    ctx.fillRect(40, 118, 340, 1);
-    ctx.font = '15px Rajdhani, sans-serif';
-    o.forEach((p,i) => {
-        ctx.fillStyle = '#e0e0e0';
-        ctx.fillText(`${i+1}. ${p.name}`, 40, 140 + i*26);
-        ctx.fillStyle = '#8a6800';
-        ctx.fillText(`⭐ ${getGeneralAvg(p).toFixed(1)}`, 300, 140 + i*26);
-    });
-
-    // Green team
-    ctx.fillStyle = '#1b7a35';
-    ctx.font = 'bold 18px Bebas Neue, sans-serif';
-    ctx.fillText('🟢 ECHIPA VERDE', 420, 110);
-    ctx.fillStyle = '#666';
-    ctx.fillRect(420, 118, 340, 1);
-    ctx.font = '15px Rajdhani, sans-serif';
-    g.forEach((p,i) => {
-        ctx.fillStyle = '#e0e0e0';
-        ctx.fillText(`${i+1}. ${p.name}`, 420, 140 + i*26);
-        ctx.fillStyle = '#8a6800';
-        ctx.fillText(`⭐ ${getGeneralAvg(p).toFixed(1)}`, 680, 140 + i*26);
-    });
-
-    // Footer
-    ctx.fillStyle = '#333';
-    ctx.font = '12px Rajdhani, sans-serif';
-    ctx.fillText('Arena Friends FC · Manager Fotbal 2026', 40, 420);
-
-    // Download
-    const link = document.createElement('a');
-    link.download = `echipe_${new Date().toISOString().slice(0,10)}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-    showToast('🖼️ Imagine descărcată!');
+async function exportTeamsImage(){
+    const data=arenaExportRoster();if(!data)return;
+    const columns=2,colW=390,pad=28,header=110,rowH=34;
+    const blocks=[];let y=header;
+    for(let i=0;i<data.teams.length;i+=columns){const pair=data.teams.slice(i,i+columns),height=68+Math.max(...pair.map(t=>t.players.length))*rowH;blocks.push({pair,y,height});y+=height+16;}
+    const canvas=document.createElement('canvas');canvas.width=columns*colW+pad*2;canvas.height=y+(data.keepers.length?100:0)+38;
+    const ctx=canvas.getContext('2d');if(!ctx){showToast('Imaginea nu poate fi generată.');return;}
+    ctx.fillStyle='#f0f5f2';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#18332e';ctx.font='bold 27px system-ui';ctx.fillText(document.getElementById('clubTitle')?.textContent||'Arena Friends FC',pad,43,canvas.width-pad*2);ctx.font='16px system-ui';ctx.fillText('Echipe · '+new Date().toLocaleDateString('ro-RO'),pad,76);
+    for(const block of blocks)for(const [i,t] of block.pair.entries()){
+        const x=pad+i*colW,w=colW-12;ctx.fillStyle='#fff';ctx.fillRect(x,block.y,w,block.height);ctx.fillStyle=t.color;ctx.fillRect(x,block.y,w,40);ctx.fillStyle=getContrastColorIdx(t.color);ctx.font='bold 17px system-ui';ctx.fillText(t.name+' ('+t.players.length+')',x+12,block.y+26,w-24);
+        t.players.forEach((p,n)=>{const yy=block.y+64+n*rowH;ctx.fillStyle='#18332e';ctx.font='16px system-ui';ctx.fillText((n+1)+'. '+p.name,x+12,yy,w-95);ctx.textAlign='right';ctx.font='bold 15px system-ui';ctx.fillText(Number(getSmartRating(p)).toFixed(1),x+w-12,yy);ctx.textAlign='left';});
+        ctx.font='13px system-ui';ctx.fillStyle='#536e69';ctx.fillText('OVR mediu: '+(t.players.length?t.players.reduce((sum,p)=>sum+Number(getSmartRating(p)),0)/t.players.length:0).toFixed(2),x+12,block.y+block.height-9);
+    }
+    if(data.keepers.length){ctx.fillStyle='#18332e';ctx.font='bold 17px system-ui';ctx.fillText('Portari permanenți · porți fixe',pad,y+20);ctx.font='16px system-ui';data.keepers.forEach((k,i)=>ctx.fillText(k.label+': '+k.name,pad,y+45+i*25,canvas.width-pad*2));}
+    ctx.fillStyle='#536e69';ctx.font='13px system-ui';ctx.fillText('Arena Friends FC',pad,canvas.height-14);
+    const link=document.createElement('a');link.download='echipe_'+new Date().toISOString().slice(0,10)+'.png';link.href=canvas.toDataURL('image/png');document.body.append(link);link.click();link.remove();showToast('🖼️ Imagine generată!');
 }
 
 // ── Swipe support for mobile columns ──

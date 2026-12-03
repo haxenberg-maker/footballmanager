@@ -1256,6 +1256,31 @@ body.is-admin:has(.arena-export-overlay) #toast{bottom:calc(24px + env(safe-area
 @media(max-width:350px){.v84-quick-actions{gap:6px}.v84-quick-actions button{font-size:.76rem;padding:8px 6px;}}
 </style>
 <script src="arena-insights.js?v=20261203i1"></script>
+<style id="v85-export-hub-style">
+body.is-admin #v8StartDock{display:grid!important;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:center;}
+#v8StartDock .arena-start,#v8StartDock .v85-export-trigger{width:100%;margin:0!important;min-width:0;min-height:48px;line-height:1.15;white-space:normal;touch-action:manipulation;cursor:pointer;}
+#v8StartDock .v85-export-trigger{background:#edf4f0;border:1px solid #b7cfc2;color:#165c4d;border-radius:10px;font-size:.81rem;font-weight:750;padding:7px;box-shadow:none;}
+#arenaExportHub{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(560px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);background:#fff;color:#18332e;border:1px solid #c9ded4;border-radius:16px;padding:0;overflow:hidden;box-shadow:0 12px 42px #102f3040;}
+#arenaExportHub::backdrop{background:#102f30a6;}
+#arenaExportHub[open]{display:flex;flex-direction:column;}
+#arenaExportHub header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #dce7e1;gap:8px;flex-shrink:0;}
+#arenaExportHub h2{font:750 1.15rem/1.2 system-ui,sans-serif;margin:0;color:#18332e;}
+#arenaExportHub .v85-close{background:#edf4f0;color:#165c4d;border:0;border-radius:9px;min-width:44px;min-height:44px;font-size:1.3rem;}
+#arenaExportHub .v85-hub-body{padding:10px 16px 16px;overflow:auto;min-height:0;overscroll-behavior:contain;}
+#arenaExportHub h3{margin:12px 0 7px;font:700 .72rem/1.3 system-ui,sans-serif;letter-spacing:.07em;color:#61786f;text-transform:uppercase;}
+.v85-export-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+#arenaExportHub .v85-option{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:4px;min-height:72px;width:100%;min-width:0;border:1px solid #d6e5de;border-radius:10px;background:#f3f7f5;color:#18332e;padding:10px 12px;white-space:normal;cursor:pointer;touch-action:manipulation;transform:none;}
+#arenaExportHub .v85-option strong{font:700 .85rem/1.3 system-ui,sans-serif;}
+#arenaExportHub .v85-option small{font:400 .72rem/1.3 system-ui,sans-serif;color:#536e69;}
+#arenaExportHub .v85-option:focus-visible,#v8StartDock .v85-export-trigger:focus-visible{outline:2px solid #146653;outline-offset:2px;}
+.v85-team-table{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:auto;min-height:0;padding:10px;overscroll-behavior:contain;}
+.v85-team-table article{border:1px solid #dce7e1;border-radius:9px;overflow:hidden;min-width:0;align-self:start;}
+.v85-team-table header{font-weight:750;padding:10px;overflow-wrap:anywhere;}
+.v85-team-table .v85-row{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;gap:8px;border-bottom:1px solid #e8eee9;color:#18332e;overflow-wrap:anywhere;font-size:.85rem;}
+.v85-team-table .v85-row span:last-child{flex-shrink:0;font-weight:700;}
+.v85-team-table .v85-gk-note{grid-column:1/-1;padding:10px;background:#edf4f0;color:#18332e;border-radius:8px;white-space:pre-line;font-size:.85rem;}
+@media(max-width:540px){.v85-team-table{grid-template-columns:1fr}#arenaExportHub .v85-option{padding:9px;}}
+</style>
 </head>
 <body class="v8-compact" data-arena-tab="lobby">
 <!-- AUTH OVERLAY -->
@@ -1317,7 +1342,7 @@ body.is-admin:has(.arena-export-overlay) #toast{bottom:calc(24px + env(safe-area
 <!-- HEADER -->
 <div class="main-header"><div class="arena-brand"><span aria-hidden="true" class="brand-mark">⚽</span><div>
 <h1 contenteditable="true" id="clubTitle" spellcheck="false">Arena Friends FC</h1>
-<div class="date-display" id="current-date"></div></div></div><div class="v8-head-actions"><span class="v8-build">V8.4</span><button aria-label="Setări" class="v8-gear" onclick="v8OpenSettings()" type="button">⚙</button></div></div>
+<div class="date-display" id="current-date"></div></div></div><div class="v8-head-actions"><span class="v8-build">V8.5</span><button aria-label="Setări" class="v8-gear" onclick="v8OpenSettings()" type="button">⚙</button></div></div>
 <!-- USER BAR -->
 <div class="user-bar" id="userBar" style="display:none;">
 <div class="user-bar-name">
@@ -1351,7 +1376,7 @@ body.is-admin:has(.arena-export-overlay) #toast{bottom:calc(24px + env(safe-area
 
 </div>
 <!-- QUICK NAV — sticky bottom bar, always reachable on mobile with one thumb -->
-<div class="v8-start-dock" id="v8StartDock"><button class="admin-only arena-start" onclick="arenaStartMatch()" type="button" title="Pornește meciul Live">▶ Start Live</button></div>
+<div class="v8-start-dock" id="v8StartDock"><button class="admin-only arena-start" onclick="arenaStartMatch()" type="button" title="Pornește meciul Live">▶ Start Live</button><button type="button" class="v85-export-trigger" onclick="arenaOpenExportHub()" aria-haspopup="dialog">↗ Export &amp; distribuire</button></div>
 <nav aria-label="Navigare principală" class="quick-nav" id="quickNav">
 <button class="quick-nav-btn qn-active" data-arena-tab="lobby" onclick="arenaNavigate('lobby')"><span class="qn-ico">✓</span><span>Prezență</span></button>
 <button class="quick-nav-btn" data-arena-tab="match" onclick="arenaNavigate('match')"><span class="qn-ico">⚽</span><span>Echipe</span></button>
@@ -1397,10 +1422,7 @@ body.is-admin:has(.arena-export-overlay) #toast{bottom:calc(24px + env(safe-area
 <div class="ab-actions"><button class="ab-primary" onclick="doBalance(document.getElementById('arenaBalanceMode').value)" type="button">Generează</button></div>
 
 
-<div class="v84-quick-actions v84-team-actions admin-only" aria-label="Acțiuni echipe">
-<button type="button" onclick="exportTeamsText()">📋 Copiază echipele</button>
-<button type="button" onclick="exportTeamsTable()">📊 Tabelă echipe</button>
-</div><details class="v8-mini-details"><summary>Metodă și detalii</summary><span id="v8MethodLabel"></span><button onclick="v8OpenSettings()" type="button">Deschide configurarea</button></details></div>
+<details class="v8-mini-details"><summary>Metodă și detalii</summary><span id="v8MethodLabel"></span><button onclick="v8OpenSettings()" type="button">Deschide configurarea</button></details></div>
 <dialog class="ab-dialog" id="arenaBalanceDialog" oncancel="arenaBalanceDraft=null">
 <div class="ab-dialog-head"><div><div class="ab-kicker">PROPUNERE · NU ESTE SALVATĂ</div><h2>Echipe generate</h2></div><button aria-label="Închide" class="ab-close" onclick="arenaBalanceClose()" type="button">×</button></div>
 <div class="ab-comparison" id="arenaBalanceComparison"></div>
@@ -1509,10 +1531,7 @@ body.is-admin:has(.arena-export-overlay) #toast{bottom:calc(24px + env(safe-area
 <div class="lobby-header">
 <div class="arena-section-heading"><div><div class="arena-section-kicker">URMĂTORUL MECI</div><h2>Prezență</h2><span class="lobby-datetime no-date" id="lobbyDatetime">Niciun meci programat</span></div><button class="arena-secondary admin-only" onclick="openScheduleModal()">✎ Dată / oră</button></div>
 <div aria-live="polite" class="arena-presence-summary" id="arenaPresenceSummary"></div>
-<div class="v84-quick-actions v84-presence-actions admin-only" aria-label="Acțiuni prezență">
-<button type="button" onclick="copyConfirmedPresence(this)">📋 Copiază lista</button>
-<button type="button" onclick="copyPresentPlayersStats(this)">📊 Copiază cu statistici</button>
-</div>
+
 
 
 </div>
@@ -1988,7 +2007,7 @@ body.is-admin:has(.arena-export-overlay) #toast{bottom:calc(24px + env(safe-area
 <script src="team-balance.js?v=20261203i1"></script>
 <script src="player-editor.js?v=20261130g"></script>
 <script src="arena-v6.js?v=20261202a"></script>
-<script src="app.js?v=20261203buttons1"></script>
+<script src="app.js?v=20261203export2"></script>
 <!-- Script NOU, separat — doar pt. meniurile popover din bara de
      controale (👁️ Afișare / ⚙️ Admin). Nu atinge și nu depinde de nimic
      din app.js; folosește exclusiv id-urile .ctrl-popover/.btn-menu-toggle
@@ -2165,7 +2184,7 @@ function copyAllPlayersStats(btnEl){ copyPresentPlayersStats(btnEl); }
 </details></section><section class="v8-setting-group admin-only"><h3>Instrumente echipe</h3><div class="arena-team-tools"> <div class="balance-col admin-only" style="position:relative;">
 <button class="balance-col-btn btn-balance" hidden="" id="balanceBtn" onclick="toggleBalancePopup(event)" title="Alte instrumente pentru echipe">🔧</button>
 <button class="balance-col-btn btn-winchance" id="btnWinChance" onclick="openWinChanceModal()" title="Forță estimată a echipelor">🎲 Forță estimată</button>
-<button class="balance-col-btn btn-export-teams" onclick="exportTeamsText()" title="Exportă echipele">📋 Exportă echipele</button>
+<button class="balance-col-btn btn-export-teams" onclick="arenaOpenExportHub()" title="Export și distribuire">↗ Export &amp; distribuire</button>
 <div class="balance-popup v8-flat-popup" id="balancePopup">
 <div class="balance-popup-title">🔧 Alte Instrumente Echipe</div>
 <div class="balance-section">
@@ -2182,10 +2201,7 @@ function copyAllPlayersStats(btnEl){ copyPresentPlayersStats(btnEl); }
 <span class="balance-opt-icon">↔</span><span id="swapLblGreen">Echipa 2 ↔ Bancă</span>
 </div>
 </div>
-<div class="balance-section">
-<div class="balance-opt" onclick="exportTeamsTable()" style="color:#1b7a43;"><span class="balance-opt-icon">📊</span><span>Export Tabelă</span></div>
-<div class="balance-opt" onclick="exportTeamsText()" style="color:#1554b3;"><span class="balance-opt-icon">📋</span><span>Export Text WhatsApp</span></div>
-</div>
+
 <div class="balance-section">
 <div class="balance-section-title">💾 Scenarii</div>
 <div class="scenario-bar">
@@ -2215,13 +2231,13 @@ function copyAllPlayersStats(btnEl){ copyPresentPlayersStats(btnEl); }
 <button onclick="window.location.href='setari.html'">⚙️ Setări</button>
 <button id="customShortcutEditBtn" onclick="configureCustomShortcut()" title="Creează sau editează un buton scurtătură personalizat">➕ Shortcut</button>
 <div class="popover-divider"></div>
-<button onclick="copyAllPlayersStats(this)" title="Copiază DOAR jucătorii bifați prezenți în lobby, cu toate statisticile lor (WR, goluri, assist, OVR, atribute...)">📋 Copiază jucătorii prezenți</button>
+
 </div><details class="arena-lobby-extra admin-only"><summary>Alte acțiuni</summary><div>
-<button onclick="copyPresentPlayersStats(this)" type="button">📋 Prezență + statistici</button>
+
 <button onclick="openWeekdayPreferences()" type="button">📅 Configurează zilele</button>
 <button onclick="addNewPlayer()" type="button">＋ Jucător</button><button onclick="arenaV6Guest()" type="button">＋ Invitat temporar</button>
 <button class="arena-danger" onclick="arenaResetPresence()" type="button">Resetează prezența</button>
-</div></details><button class="arena-secondary" onclick="copyConfirmedPresence(this)" type="button">Copiază lista</button></section><section class="v8-setting-group"><h3>Afișare</h3><div class="ctrl-popover" id="viewMenu">
+</div></details></section><section class="v8-setting-group"><h3>Afișare</h3><div class="ctrl-popover" id="viewMenu">
 <button id="btnToggleStats" onclick="toggleDashStats()" title="Ascunde/Arată ratinguri">👁️ Ratinguri</button>
 <button id="btnToggleWrStats" onclick="toggleDashWrStats()" title="Ascunde/Arată WR/goluri">⚽ WR/Goluri</button>
 <button id="btnToggleRoles" onclick="toggleDashRoles()" title="Ascunde/Arată roluri">🎭 Roluri</button>
@@ -2245,5 +2261,11 @@ function v8RefreshUI(){
  document.getElementById('v8CompactBtn').textContent=document.body.classList.contains('v8-compact')?'Arată și statisticile detaliate':'Revino la carduri compacte cu atribute';
 }
 (()=>{document.body.classList.toggle('v8-compact',localStorage.getItem('arena-index-compact-v8')!=='false');const x=document.getElementById('v8Settings');x.addEventListener('click',e=>{if(e.target===x)v8CloseSettings();});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!x.hidden)v8CloseSettings();});x.addEventListener('click',e=>{const b=e.target.closest('button,.balance-opt,.sc-vote-link');if(!b)return;const act=b.getAttribute('onclick')||'';if(/arenaOpenConstraints|arenaSuggestSwap|arenaCaptainStart|arenaV6Tools|arenaBalanceAudit|openScheduleModal|addNewPlayer|openWeekdayPreferences|openDraftMode|openWinChanceModal|exportTeamsText|exportTeamsTable|recalculate|saveSeason|viewSeasons|arenaResetPresence|arenaV6Guest|arenaV6PreVote|configureCustomShortcut|openVoteTeamsLink|resetScenarios|doLogout/.test(act))v8CloseSettings();},true);})();
-</script></body>
+</script><dialog id="arenaExportHub" aria-labelledby="arenaExportHubTitle"><header><h2 id="arenaExportHubTitle">Export &amp; distribuire</h2><button class="v85-close" type="button" aria-label="Închide" onclick="this.closest('dialog').close()">×</button></header><div class="v85-hub-body"><h3>Prezență</h3><div class="v85-export-grid"><button type="button" class="v85-option" data-export="presence" onclick="arenaExportAction('presence',this)"><strong>📋 Copiază lista</strong><small>Jucătorii confirmați</small></button><button type="button" class="v85-option" data-export="stats" onclick="arenaExportAction('stats',this)"><strong>📊 Copiază cu statistici</strong><small>Ratinguri și statistici</small></button></div><h3>Echipe</h3><div class="v85-export-grid"><button type="button" class="v85-option" data-export="text" onclick="arenaExportAction('text',this)"><strong>💬 Export text WhatsApp</strong><small>Cu emoji sau text simplu (RAW)</small></button><button type="button" class="v85-option" data-export="ratings" onclick="arenaExportAction('ratings',this)"><strong>⭐ Copiază cu ratinguri</strong><small>Echipe, OVR și rating general</small></button><button type="button" class="v85-option" data-export="table" onclick="arenaExportAction('table',this)"><strong>📊 Tabelă echipe</strong><small>Vizualizare pe echipe</small></button><button type="button" class="v85-option" data-export="png" onclick="arenaExportAction('png',this)"><strong>🖼️ Export imagine PNG</strong><small>Descarcă pentru WhatsApp</small></button></div></div></dialog>
+<script>
+function arenaOpenExportHub(){if(!isAdmin())return;v8CloseSettings();document.getElementById('balancePopup')?.classList.remove('show');const d=document.getElementById('arenaExportHub');if(!d.open)d.showModal();}
+function arenaExportAction(key,btn){if(!isAdmin())return;const d=document.getElementById('arenaExportHub');if(key==='presence'||key==='stats'){if(!getEligiblePlayers().length){d.close();return showToast('⚠️ Niciun jucător confirmat momentan!');}return key==='presence'?copyConfirmedPresence(btn):copyPresentPlayersStats(btn);}d.close();if(key==='text')return exportTeamsText();if(key==='ratings')return copyTeams();if(key==='table')return exportTeamsTable();if(key==='png')return exportTeamsImage();}
+document.getElementById('arenaExportHub').addEventListener('click',e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.currentTarget.close();}});
+</script>
+</body>
 </html>
