@@ -475,7 +475,7 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
 <div class="section" id="sec-potm">
     <div class="panel-header">
         <div class="panel-title">Player of The Match</div>
-        <div class="panel-sub">Voturi de la jucători (link WhatsApp) + suprascriere manuală</div>
+        <div class="panel-sub">Voturi, feedback despre echipe și Fair Play + suprascriere manuală</div>
     </div>
     <div class="panel-body">
         <div class="card">
@@ -499,6 +499,12 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
                     <input type="number" id="potmVoteHoursInput" value="24" min="1" max="720" style="width:70px;background:var(--input-bg,#1a1a1a);border:1px solid var(--border);color:#e0e0e0;padding:6px 8px;border-radius:6px;font-size:.78rem;">
                 </div>
                 <button onclick="copyPotmAdminVoteLink()" style="width:100%;margin-top:8px;padding:10px;border-radius:9px;background:linear-gradient(135deg,#1a2a60,var(--accent));border:1px solid var(--accent);color:#fff;font-weight:700;font-size:.8rem;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">🔗 Generează link POTM + feedback (se închide automat)</button>
+            </div>
+
+            <div class="card" id="potmFeedbackCard">
+                <div class="card-title">Feedback participanți</div>
+                <div id="potmFeedbackSummary" aria-live="polite" style="font-size:.84rem;">Selectează un meci.</div>
+                <div style="font-size:.73rem;color:#929bad;margin-top:12px;line-height:1.45;">Evaluările sunt afișate agregat, fără numele votanților. Voturile vechi fără feedback nu intră în medie.</div>
             </div>
 
             <div class="card">
@@ -1887,10 +1893,54 @@ async function saveMvpManual(){
     }catch(e){ showToast('⚠️ '+e.message+' (ai rulat migrarea SQL pentru mvp_cleared?)'); }
 }
 
+// POTM feedback: agregare separată de rezultatul votului.
+let potmRefreshSequence = 0;
+function potmFeedbackStats(rows, key){
+    const counts = [0,0,0,0,0,0];
+    for (const row of rows){
+        const value = Number(row[key]);
+        if(Number.isInteger(value) && value>=1 && value<=5) counts[value]++;
+    }
+    const n = counts.reduce((a,b)=>a+b,0);
+    const total = counts.reduce((a,b,i)=>a+b*i,0);
+    return {counts,n,mean:n?total/n:null};
+}
+function renderPotmFeedback(rows){
+    const root = document.getElementById('potmFeedbackSummary');
+    if(!root) return;
+    const groups = [
+        ['Echilibrul echipelor','balance_feedback',['Foarte dezechilibrate','Dezechilibrate','Acceptabile','Echilibrate','Foarte echilibrate']],
+        ['Fair Play','fair_play_feedback',['Foarte slab','Slab','Acceptabil','Bun','Excelent']]
+    ];
+    const colors = ['','#f08080','#e5a060','#d1ba72','#7bbd9a','#69d6a1'];
+    root.innerHTML = groups.map(([title,key,labels],i)=>{
+        const {counts,n,mean} = potmFeedbackStats(rows,key);
+        const missing = rows.length-n;
+        return `<div style="${i?'margin-top:16px;padding-top:14px;border-top:1px solid var(--border);':''}">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:.92rem;color:#e0e0e0;">${title}</strong>
+                <strong style="font-size:1.3rem;color:${n?colors[Math.max(1,Math.min(5,Math.round(mean))) ]:'#929bad'};font-variant-numeric:tabular-nums;">${n?mean.toLocaleString('ro-RO',{minimumFractionDigits:2,maximumFractionDigits:2})+' / 5':'—'}</strong>
+            </div>
+            <div style="color:#929bad;font-size:.73rem;margin:3px 0 10px;">${n} evaluări din ${rows.length} voturi${missing?' · '+missing+' fără evaluare':''}</div>
+            ${n?[5,4,3,2,1].map(v=>`<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(40px,1fr) 24px;align-items:center;gap:8px;padding:4px 0;">
+                <span style="color:#c6cbd5;font-size:.78rem;line-height:1.2;">${v} · ${labels[v-1]}</span>
+                <div style="height:6px;border-radius:4px;background:#232938;overflow:hidden;"><div style="height:100%;width:${100*counts[v]/n}%;background:${colors[v]};border-radius:4px;"></div></div>
+                <strong style="color:#e0e0e0;text-align:right;">${counts[v]}</strong>
+            </div>`).join(''):'<div style="font-size:.78rem;color:#929bad;">Nicio evaluare disponibilă pentru acest meci.</div>'}
+        </div>`;
+    }).join('');
+}
+
 async function refreshPotmVotes(){
     if (!_potmAdminMatch) return;
     const listEl = document.getElementById('potmVotesList');
     const votersEl = document.getElementById('potmVotersDetail');
+    const feedbackEl = document.getElementById('potmFeedbackSummary');
+    const selectedId = String(_potmAdminMatch._dbId);
+    const requestId = ++potmRefreshSequence;
+    const stillCurrent = ()=>requestId===potmRefreshSequence && String(document.getElementById('potmMatchSelect').value)===selectedId;
+    if(feedbackEl) feedbackEl.textContent='Se încarcă feedbackul…';
+    votersEl.textContent='';
     listEl.innerHTML = '<div style="color:#555;font-size:.75rem;">⏳ Se încarcă...</div>';
     try{
         // Voturile pentru o sesiune 3 echipe sunt împrăștiate pe mai multe
@@ -1898,10 +1948,23 @@ async function refreshPotmVotes(){
         // pe cele legate de rândul "reprezentant" ales în dropdown.
         const sessionRows = getSessionRowsFor(_potmAdminMatch);
         const sessionMatchIds = sessionRows.map(r=>r._dbId);
-        const { data, error } = await sb.from('potm_votes')
-            .select('voter_player_id,voted_player_id')
+        let { data, error } = await sb.from('potm_votes')
+            .select('voter_player_id,voted_player_id,balance_feedback,fair_play_feedback')
             .in('match_id', sessionMatchIds);
+        let feedbackError = null;
+        if(error && ['42703','PGRST204'].includes(String(error.code))){
+            // Voturile POTM trebuie să rămână vizibile și pe o schemă mai veche.
+            feedbackError = error;
+            ({data,error} = await sb.from('potm_votes')
+                .select('voter_player_id,voted_player_id').in('match_id',sessionMatchIds));
+        }
+        if (!stillCurrent()) return;
         if (error) throw error;
+        if(feedbackError){
+            if(feedbackEl) feedbackEl.textContent='Coloanele de feedback nu sunt disponibile. Verifică migrarea Balance V5/V6 în Supabase.';
+        }else{
+            renderPotmFeedback(data||[]);
+        }
 
         const counts = {};
         (data||[]).forEach(v=>{ counts[v.voted_player_id] = (counts[v.voted_player_id]||0)+1; });
@@ -1935,7 +1998,9 @@ async function refreshPotmVotes(){
 
         renderPotmDeadlineStatus();
     }catch(e){
-        listEl.innerHTML = `<div style="color:#ef9a9a;font-size:.75rem;">⚠️ ${e.message} (ai rulat migrarea SQL pentru potm_votes?)</div>`;
+        if(!stillCurrent()) return;
+        listEl.textContent='⚠️ '+e.message+' (verifică migrarea SQL pentru potm_votes și permisiunile de citire).';
+        if(feedbackEl) feedbackEl.textContent='Nu am putut încărca feedbackul: '+e.message;
     }
 }
 
