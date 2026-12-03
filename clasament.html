@@ -551,6 +551,19 @@ body{font-family:var(--font-body);background:
 @media(max-width:350px){.mp-rank-grid{grid-template-columns:repeat(3,minmax(0,1fr));}}
 @media(prefers-reduced-motion:reduce){.mp-rank-entry[open] .mp-rank-details{animation:none;}.mp-rank-chevron{transition:none;}}
 
+
+/* DR compact: pointer/tap and keyboard accessible chart; collapsed journal. */
+.dr-chart{width:100%;height:auto;display:block;cursor:crosshair;touch-action:pan-y;}
+.dr-chart:focus-visible{outline:2px solid #29a67e;outline-offset:2px;border-radius:4px;}
+.dr-chart-info{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;font-size:.72rem;color:var(--ink-dim);padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin:2px 0 8px;font-variant-numeric:tabular-nums;}
+.dr-chart-info b{color:var(--ink);font-weight:800;}
+.dr-date{font-weight:700;}
+.dr-adjustments{border-top:1px solid var(--line);margin:6px 0;padding-top:5px;}
+.dr-adjustments summary{cursor:pointer;font-size:.76rem;font-weight:700;padding:5px 0;}
+.dr-adjustments summary b{float:right;}
+.dr-adjustment-list{max-height:230px;overflow:auto;}
+.dr-adjustment-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:.71rem;gap:8px;}
+.dr-adjustment-row small{display:block;color:var(--ink-dim);font-size:.65rem;}
 </style>
 </head>
 <body>
@@ -2737,16 +2750,48 @@ function withCurrentSeasonHistory(fn){
     try { return fn(); } finally { db.history = saved; }
 }
 
-function computeOvrDeltaSinceLastMatch(){
+// Clasamente curente: 30 zile calendaristice (fus orar România).
+function arenaActivityDay(value){
+    if (!value) return NaN;
+    const v=String(value).trim();
+    const local=v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    const iso=v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if(local||iso){
+        const [y,m,d]=local?[+local[3],+local[2],+local[1]]:[+iso[1],+iso[2],+iso[3]];
+        const ts=Date.UTC(y,m-1,d), dt=new Date(ts);
+        return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d ? ts/86400000 : NaN;
+    }
+    const dt=new Date(v); if(!Number.isFinite(dt.getTime()))return NaN;
+    const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bucharest',year:'numeric',month:'numeric',day:'numeric'}).formatToParts(dt).map(p=>[p.type,p.value]));
+    return Date.UTC(+parts.year,+parts.month-1,+parts.day)/86400000;
+}
+function arenaRecentPlayerIds(now=new Date()){
+    const today=arenaActivityDay(now.toISOString()), ids=new Set();
+    for(const h of db.history||[]){
+        let day=arenaActivityDay(h.date);
+        if(!Number.isFinite(day))day=arenaActivityDay(h.startedAt||h.endedAt||h.createdAt);
+        if(!Number.isFinite(day)||day>today||today-day>=30)continue;
+        for(const n of [...(h.orangePlayers||[]),...(h.greenPlayers||[]),...(h.blackPlayers||[])]){
+            const p=resolveRosterPlayer(n);if(p)ids.add(String(p.id));
+        }
+        for(const r of h.roundsDetail||[])for(const k of r.fixed_keepers||[]){
+            if(k.player_id!=null)ids.add(String(k.player_id));
+        }
+    }
+    return ids;
+}
+function computeOvrDeltaSinceLastMatch(eligiblePlayers=null){
     const hist=db.dynamicHistory||[],seq=hist.reduce((n,r)=>Math.max(n,Number(r.sequence_no)||0),0),last=new Map(hist.filter(r=>Number(r.sequence_no)===seq).map(r=>[String(r.player_id),Number(r.before_value)]));
-    const list=db.players.filter(p=>p.games>0||hist.some(r=>String(r.player_id)===String(p.id))).map(p=>({p,ovr:arenaDynamicEffective(eaComputeBaseOVR(p).ovr,last.has(String(p.id))?last.get(String(p.id)):arenaDynamicDelta(p))})).sort((a,b)=>b.ovr-a.ovr);
+    const pool=eligiblePlayers||db.players.filter(p=>p.games>0||hist.some(r=>String(r.player_id)===String(p.id)));
+    const list=pool.map(p=>({p,ovr:arenaDynamicEffective(eaComputeBaseOVR(p).ovr,last.has(String(p.id))?last.get(String(p.id)):arenaDynamicDelta(p))})).sort((a,b)=>b.ovr-a.ovr);
     return Object.fromEntries(list.map((r,i)=>[r.p.name,{rank:i+1,ovr:r.ovr,delta:Number(r.p.dynamicLastDelta)||0}]));
 }
 function renderOvrLeaderboard(wrap){
     if (!wrap) return;
-    const active = db.players.filter(p => p.games > 0 || (db.dynamicHistory||[]).some(r=>String(r.player_id)===String(p.id)));
+    const recentIds = arenaRecentPlayerIds();
+    const active = db.players.filter(p => recentIds.has(String(p.id)));
     if (!active.length){
-        wrap.innerHTML = '<div class="match-empty">Niciun jucător activ încă.</div>';
+        wrap.innerHTML = '<div class="match-empty">Niciun jucător nu a participat în ultimele 30 de zile.</div>';
         return;
     }
     // Scopat la sezonul curent — vezi withCurrentSeasonHistory — altfel OVR-ul
@@ -2754,11 +2799,11 @@ function renderOvrLeaderboard(wrap){
     const ranked = withCurrentSeasonHistory(() => active
         .map(p => ({ p, card: eaGetPlayerCard(p) }))
         .sort((a,b) => b.card.effectiveOVR - a.card.effectiveOVR));
-    const beforeMap = computeOvrDeltaSinceLastMatch();
+    const beforeMap = computeOvrDeltaSinceLastMatch(active);
     const top10 = ranked.slice(0, 10);
 
     const medals = ['🥇','🥈','🥉'];
-    wrap.innerHTML = '<div style="font-size:.72rem;color:#8b96a8;margin-bottom:10px;">Top 10 după OVR efectiv · poziția față de ultima confruntare; ajustarea față de ultimul meci jucat individual. Dynamic Rating include toate sezoanele.</div>'
+    wrap.innerHTML = '<div style="font-size:.72rem;color:#8b96a8;margin-bottom:10px;">Top 10 · OVR efectiv · jucători activi în ultimele 30 de zile. Săgeata indică ultima ajustare.</div>'
         + top10.map((r, i) => {
         const { p, card } = r;
         const currentRank = i + 1;
@@ -2784,7 +2829,7 @@ function renderOvrLeaderboard(wrap){
             <div style="display:flex;align-items:center;gap:10px;">
                 <span style="font-family:'Bebas Neue',sans-serif;font-size:1.1rem;min-width:30px;text-align:center;color:${medals[i]?'var(--star)':'#8b96a8'};">${medals[i]||'#'+(i+1)}</span>
                 ${rankTrend}
-                <span style="font-weight:700;color:#f3f6fa;flex:1;">${p.name}${isMe?' 📍':''}<small style="display:block;color:#8b96a8;font-size:.68rem;">Base ${card.baseOVR} · <b style="color:${arenaDynamicColor(card.dynamicRating)}">Dyn ${arenaDynamicText(card.dynamicRating)}</b></small></span>
+                <span style="font-weight:700;color:#f3f6fa;flex:1;">${p.name}${isMe?' 📍':''}<small style="display:block;color:#8b96a8;font-size:.68rem;">${card.baseOVR} · <b style="color:${arenaDynamicColor(card.dynamicRating)}">${arenaDynamicText(card.dynamicRating)}</b></small></span>
                 <span style="font-family:'Bebas Neue',sans-serif;font-size:1.3rem;color:#f3f6fa;">${card.currentOVR}</span>
                 ${ovrTrend}
             </div>
@@ -3590,18 +3635,52 @@ function formatIsoDateShort(iso){
 // externă), construit din db.ratingHistory[p.id] (populat în loadAll() din
 // tabela player_rating_history, scrisă automat de snapshotPlayerRatings()
 // în app.js de fiecare dată când ratingul se schimbă efectiv).
+// Tooltip-ul urmărește cel mai apropiat punct, inclusiv între puncte.
+function arenaDrSelectPoint(svg,index){
+    const dots=svg.querySelectorAll('.dr-point'), dot=dots[index]; if(!dot)return;
+    svg.dataset.selected=String(index);
+    const wrap=svg.closest('.dr-chart-wrap'), info=wrap.querySelector('.dr-chart-info');
+    const x=Number(dot.getAttribute('cx')), y=Number(dot.getAttribute('cy'));
+    const marker=svg.querySelector('.dr-marker'), guide=svg.querySelector('.dr-guide');
+    marker.setAttribute('cx',x);marker.setAttribute('cy',y);marker.setAttribute('visibility','visible');
+    guide.setAttribute('x1',x);guide.setAttribute('x2',x);guide.setAttribute('visibility','visible');
+    info.querySelector('.dr-date').textContent=dot.dataset.date;
+    info.querySelector('.dr-ovr').textContent=dot.dataset.ovr;
+    info.querySelector('.dr-value').textContent=dot.dataset.dyn;
+    info.querySelector('.dr-delta').textContent=dot.dataset.delta;
+}
+function arenaDrPointAt(event,svg){
+    const dots=svg.querySelectorAll('.dr-point');if(!dots.length)return;
+    const m=svg.getScreenCTM();if(!m)return;
+    const pt=svg.createSVGPoint();pt.x=event.clientX;pt.y=event.clientY;
+    const x=pt.matrixTransform(m.inverse()).x;
+    const first=Number(dots[0].getAttribute('cx')), last=Number(dots[dots.length-1].getAttribute('cx'));
+    const i=last===first?0:Math.round((x-first)/(last-first)*(dots.length-1));
+    arenaDrSelectPoint(svg,Math.max(0,Math.min(dots.length-1,i)));
+}
+function arenaDrChartKey(event,svg){
+    const count=svg.querySelectorAll('.dr-point').length;
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+    event.preventDefault();const i=Number(svg.dataset.selected)||0;
+    arenaDrSelectPoint(svg,event.key==='Home'?0:event.key==='End'?count-1:Math.max(0,Math.min(count-1,i+(event.key==='ArrowRight'?1:-1))));
+}
 function arenaDynamicProfileHtml(p){
- const c=eaGetPlayerCard(p), rows=(db.dynamicHistory||[]).filter(r=>String(r.player_id)===String(p.id));
+ const c=eaGetPlayerCard(p), rows=(db.dynamicHistory||[]).filter(r=>String(r.player_id)===String(p.id)).sort((a,b)=>Number(a.sequence_no)-Number(b.sequence_no));
  const status=!db.dynamicState?'Dynamic Rating indisponibil. Verifică migrarea SQL.':db.dynamicState.revision!==db.dynamicState.applied_revision?'Rating în așteptarea recalculării.':`${db.dynamicState.processed} confruntări procesate · ${db.dynamicState.skipped} omise`;
  const fmt=v=>arenaDynamicText(Number(v));
- const points=[{v:0},...rows.map(r=>({v:Number(r.after_value)}))];
+ const first=rows[0];
+ const points=first?[{v:Number(first.before_value),base:Number(first.base),date:'Înainte de primul meci',delta:0,approx:first.approximate},...rows.map(r=>({v:Number(r.after_value),base:Number(r.base),date:new Date(r.played_at).toLocaleDateString('ro-RO',{timeZone:'Europe/Bucharest'})+(r.approximate?' ≈':''),delta:Number(r.delta),approx:r.approximate}))]:[];
  const W=600,H=150,x=i=>30+550*i/Math.max(1,points.length-1),y=v=>12+(20-v)*3;
  const path=points.map((r,i)=>`${i?'L':'M'}${x(i)},${y(r.v)}`).join(' ');
+ const last=points[points.length-1];
+ const attr=v=>escapeHtml(v).replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+ const effective=pt=>arenaDynamicEffective(pt.base,pt.v).toFixed(2);
+ const chart=last?`<div class="dr-chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="dr-chart" tabindex="0" role="group" aria-label="Evoluție rating. Folosește săgețile stânga și dreapta pentru valori." data-selected="${points.length-1}" onpointermove="arenaDrPointAt(event,this)" onclick="arenaDrPointAt(event,this)" onkeydown="arenaDrChartKey(event,this)"><text x="3" y="16" font-size="10" fill="currentColor">+20</text><text x="12" y="76" font-size="10" fill="currentColor">0</text><text x="3" y="136" font-size="10" fill="currentColor">−20</text><line x1="30" x2="580" y1="72" y2="72" stroke="currentColor" opacity=".2" stroke-dasharray="4 4"/><path d="${path}" fill="none" stroke="#29a67e" stroke-width="2.5"/>${points.map((pt,i)=>`<circle class="dr-point" cx="${x(i)}" cy="${y(pt.v)}" r="${points.length>80?1.6:2.6}" fill="#29a67e" data-date="${attr(pt.date)}" data-ovr="${effective(pt)}" data-dyn="${fmt(pt.v)}" data-delta="${fmt(pt.delta)}"><title>${escapeHtml(pt.date)} · OVR ${effective(pt)} · ${fmt(pt.v)}</title></circle>`).join('')}<line class="dr-guide" x1="${x(points.length-1)}" x2="${x(points.length-1)}" y1="12" y2="132" stroke="currentColor" stroke-dasharray="3 3" opacity=".4" pointer-events="none"/><circle class="dr-marker" cx="${x(points.length-1)}" cy="${y(last.v)}" r="5" fill="#29a67e" stroke="currentColor" stroke-width="1.5" pointer-events="none"/></svg><div class="dr-chart-info" aria-live="off"><span class="dr-date">${escapeHtml(last.date)}</span><span>OVR <b class="dr-ovr">${effective(last)}</b></span><span>Ajustare <b class="dr-value">${fmt(last.v)}</b></span><span>Δ meci <b class="dr-delta">${fmt(last.delta)}</b></span></div></div>`:'<p style="font-size:.76rem;">Niciun rezultat eligibil încă.</p>';
  return `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;text-align:center;">
  <div><small>Base</small><div style="font-size:1.45rem;font-weight:800;">${c.baseOVR}</div></div><div><small>Dynamic</small><div style="font-size:1.45rem;font-weight:800;color:${arenaDynamicColor(c.dynamicRating)};">${fmt(c.dynamicRating)}</div></div><div><small>Efectiv</small><div style="font-size:1.45rem;font-weight:800;">${c.effectiveOVR.toFixed(2)}</div></div></div>
  <div style="font-size:.68rem;color:var(--ink-dim);margin:7px 0;">Toate sezoanele · ${escapeHtml(status)}</div>
- ${rows.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;"><text x="3" y="16" font-size="10" fill="currentColor">+20</text><text x="12" y="76" font-size="10" fill="currentColor">0</text><text x="3" y="136" font-size="10" fill="currentColor">−20</text><line x1="30" x2="580" y1="72" y2="72" stroke="currentColor" opacity=".2" stroke-dasharray="4 4"/><path d="${path}" fill="none" stroke="#29a67e" stroke-width="2.5"/>${points.map((p,i)=>`<circle cx="${x(i)}" cy="${y(p.v)}" r="2.4" fill="#29a67e"><title>${fmt(p.v)}</title></circle>`).join('')}</svg>`:'<p style="font-size:.76rem;">Niciun rezultat eligibil încă.</p>'}
- ${rows.length?`<details open><summary style="cursor:pointer;font-weight:700;font-size:.78rem;">Ultimele ajustări (${rows.length})</summary><div style="max-height:300px;overflow:auto;">${[...rows].reverse().map(r=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:.73rem;"><span>${escapeHtml(r.match_date||formatIsoDateShort(r.played_at))} · ${r.fixed_keeper?'🧤 ':''}${Number(r.outcome)===1?'Victorie':Number(r.outcome)===0?'Înfrângere':Number(r.outcome)===.5?'Egal':'Ture ponderate'}${r.approximate?' ≈':''}<small style="display:block;color:var(--ink-dim);">${fmt(r.before_value)} → ${fmt(r.after_value)}</small></span><b style="color:${arenaDynamicColor(Number(r.delta))}">${fmt(r.delta)}</b></div>`).join('')}</div></details>`:''}<p style="font-size:.65rem;color:var(--ink-dim);">≈ Rating de bază estimat pentru istoricul fără snapshot. Golurile și assisturile nu influențează formula.</p>`;
+ ${chart}
+ ${rows.length?`<details class="dr-adjustments"><summary>Ultimele ajustări (${rows.length}) <b style="color:${arenaDynamicColor(Number(last.delta))}">${fmt(last.delta)}</b></summary><div class="dr-adjustment-list">${[...rows].reverse().map(r=>`<div class="dr-adjustment-row"><span>${escapeHtml(r.match_date||formatIsoDateShort(r.played_at))} · ${r.fixed_keeper?'🧤 ':''}${Number(r.outcome)===1?'Victorie':Number(r.outcome)===0?'Înfrângere':Number(r.outcome)===.5?'Egal':'Ture ponderate'}${r.approximate?' ≈':''}<small>${fmt(r.before_value)} → ${fmt(r.after_value)}</small></span><b style="color:${arenaDynamicColor(Number(r.delta))}">${fmt(r.delta)}</b></div>`).join('')}</div></details>`:''}<p style="font-size:.65rem;color:var(--ink-dim);">≈ Rating de bază estimat pentru istoricul fără snapshot. Golurile și assisturile nu influențează formula.</p>`;
 }
 function arenaDynamicMatchHtml(rows){
  const ids=new Set(rows.map(r=>String(r._dbId))), all=(db.dynamicHistory||[]).filter(r=>ids.has(String(r.match_id)));
@@ -4834,6 +4913,11 @@ function renderLeaderboard(){
             sorted=withCurrentSeasonHistory(()=>[...all].sort((a,b)=>getSmartRating(b)-getSmartRating(a)));
             getValue=p=>withCurrentSeasonHistory(()=>String(getSmartRating(p))); subLabel=p=>p.games+'M'; bigColor='#a78bfa';
     }
+    // Filtru exclusiv vizual: nu modificăm statistici, premii sau istoricul.
+    if (!viewingPastSeason || LB_PERIODLESS_TABS.includes(currentLbTab)) {
+        const recentIds = arenaRecentPlayerIds();
+        sorted = sorted.filter(p=>recentIds.has(String(p.id)));
+    }
     // Căutare/comparație multiplă — doar pe tab-ul 🔥 Contribuții (vezi
     // #contribSearch). Suportă mai multe nume deodată, separate prin ";".
     let contribSearchActive = false;
@@ -4849,7 +4933,7 @@ function renderLeaderboard(){
             ? 'Niciun jucător găsit pentru căutarea ta.'
             : viewingPastSeason
             ? `Niciun jucător cu date în sezonul „${currentSeason}".`
-            : (currentLbTab==='pen' ? 'Niciun gol la penalty încă.' : 'Fără date disponibile.');
+            : (currentLbTab==='pen' ? 'Niciun gol la penalty pentru jucătorii activi.' : 'Niciun jucător eligibil activ în ultimele 30 de zile.');
         content.innerHTML=`<p style="color:#8b96a8;font-size:.85rem;text-align:center;padding:14px;">${emptyMsg}</p>`;
         return;
     }
@@ -4863,7 +4947,7 @@ function renderLeaderboard(){
     const maxVal = (isInverseTab ? Math.max(...allVals) : allVals[0]) || 1;
     const minVal = isInverseTab ? Math.min(...allVals) : 0;
     const visibleCount = lbExpanded ? sorted.length : Math.min(10, sorted.length);
-    content.innerHTML='<div style="display:flex;flex-direction:column;gap:4px;">'+
+    content.innerHTML=(!viewingPastSeason || LB_PERIODLESS_TABS.includes(currentLbTab)?'<div style="font-size:.68rem;color:var(--ink-dim);margin:0 0 8px;">Doar jucători activi în ultimele 30 de zile.</div>':'')+'<div style="display:flex;flex-direction:column;gap:4px;">'+
         sorted.slice(0,visibleCount).map((p,i)=>{
             const val=getValue(p);
             const numVal=parseFloat(val.replace(/[^0-9.]/g,''))||0;
