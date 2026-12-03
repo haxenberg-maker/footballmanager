@@ -364,6 +364,15 @@ async function onAuthSuccess(user) {
 
 
 let arenaDynamicInFlight=null;
+let arenaInsightRevision=null,arenaInsightLedger=[],arenaInsightCache=null;
+async function arenaInsightRefresh(revision){
+ if(arenaInsightRevision===revision)return;
+ try{const rows=[];for(let from=0;from<2500;){const {data,error}=await sb.from('arena_dynamic_history').select('match_id,player_id,sequence_no,expected,outcome,approximate,fixed_keeper').order('sequence_no',{ascending:false}).order('player_id').range(from,from+499);if(error)throw error;if(!data?.length)break;rows.push(...data);from+=data.length;}
+ arenaInsightLedger=rows;arenaInsightRevision=revision;arenaInsightCache=null;}catch(e){console.warn('Chemistry 2.0 indisponibilă:',e.message);arenaInsightLedger=[];arenaInsightCache=null;}
+}
+function arenaInsightChemistry(){if(!arenaInsightCache||arenaInsightCache.history!==db.history||arenaInsightCache.players!==db.players){arenaInsightCache={history:db.history,players:db.players,chemistry:ArenaInsights.build(db.history,arenaInsightLedger,db.players).chemistry};}return arenaInsightCache.chemistry;}
+function arenaPredictionHtml(groups,has3){const keys=has3?['orange','green','bench']:['orange','green'];const snap=arenaBalanceSnapshot();const pred=ArenaInsights.prediction(keys.map(k=>snap.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id))));if(!pred.length)return '';return '<div style="padding:9px;border:1px solid #d5c6a9;border-radius:9px;margin:8px 0;background:#fffaf0;color:#3a2f1f"><b style="font-size:.77rem">Predicție înainte de joc</b>'+pred.map((p,i)=>'<div style="display:flex;justify-content:space-between;font-size:.73rem;margin:5px 0"><span>'+groups[keys[i]].name+' · '+p.mean.toFixed(1)+' OVR</span><strong>'+ (100*p.p).toFixed(1)+'%</strong></div>').join('')+'<small style="font-size:.62rem">Estimare orientativă a primului loc, din OVR efectiv; presupune loturi comparabile. Nu este probabilitate calibrată. Portarii ficși sunt comuni.</small></div>';}
+
 async function arenaDynamicRefresh(quiet=false){
  if(!db.players.some(p=>p.dynamicAvailable))return true;
  if(arenaDynamicInFlight)return arenaDynamicInFlight;
@@ -371,6 +380,7 @@ async function arenaDynamicRefresh(quiet=false){
   const state=await sb.from('arena_dynamic_state').select('revision,applied_revision').eq('id',1).maybeSingle();
   if(state.error||!state.data)throw Error(state.error?.message||'Stare rating indisponibilă');
   if(state.data.revision!==state.data.applied_revision){if(!isAdmin())throw Error('Recalculare necesară');const retry=await sb.rpc('arena_dr_refresh');if(retry.error||retry.data?.ok===false)throw Error(retry.error?.message||retry.data?.error||'Recalculare eșuată');}
+  await arenaInsightRefresh(state.data.revision);
   const updated=await sb.from('players').select('id,arena_dynamic_rating,arena_dynamic_last_delta');if(updated.error)throw updated.error;
   const dm=new Map((updated.data||[]).map(r=>[String(r.id),r]));db.players.forEach(p=>{const r=dm.get(String(p.id));if(r){p.dynamicRating=Number(r.arena_dynamic_rating)||0;p.dynamicLastDelta=Number(r.arena_dynamic_last_delta)||0;}});return true;
  }catch(e){console.warn('Dynamic Rating:',e.message);if(!quiet)showToast('⚠️ Dynamic Rating neactualizat. Verifică Setări → Algoritm.');return false;}finally{arenaDynamicInFlight=null;}})();return arenaDynamicInFlight;
@@ -5784,7 +5794,7 @@ function refinePositionBalance(oArr, gArr, getRating) {
 // ── Unified balancing: preview only until explicit application ──
 let arenaBalanceDraft=null;
 function arenaBalanceSlots(){return ['orange','green','bench','white'].slice(0,teamFormat);}
-function arenaBalanceOptions(){return {weights:{...arenaBalanceWeights},locks:Object.fromEntries(Object.entries(arenaConstraints().locks).filter(([id])=>!arenaIsFixedGK(id))),fixedKeepers:arenaFixedGKOn()};}
+function arenaBalanceOptions(){return {chemistry:arenaInsightChemistry(),weights:{...arenaBalanceWeights},locks:Object.fromEntries(Object.entries(arenaConstraints().locks).filter(([id])=>!arenaIsFixedGK(id))),fixedKeepers:arenaFixedGKOn()};}
 function arenaBalancePlayers(){
     const nm=db.nextMatch||{};
     const confirmed=new Set((nm.confirmedIds||[]).map(String));
@@ -6311,6 +6321,7 @@ function renderStartMatchSummary(){
         + teamBlock('green')
         + (has3 ? teamBlock('bench') : '');
 
+    document.getElementById('startMatchBody').insertAdjacentHTML('beforeend',arenaPredictionHtml(groups,has3));
     arenaFixedGKStartNote(playingKeys);
     const canStart = groups[playingKeys[0]].players.length > 0 && groups[playingKeys[1]].players.length > 0 && (!arenaFixedGKOn()||groups.bench.players.length>0&&arenaFixedGKIds().length===2);
     document.getElementById('startMatchActions').innerHTML =
@@ -6376,7 +6387,7 @@ async function launchLive(){
         if(arenaFixedGKOn()){const assigned=new Set(initialTeams.flat().map(p=>String(p.id))),eligible=arenaBalancePlayers().map(p=>String(p.id));if(assigned.size!==eligible.length||eligible.some(id=>!assigned.has(id)))throw Error('Lotul de câmp nu coincide cu prezența. Regenerează echipele înainte de start.');}
         const q=ArenaBalance.evaluate(initialTeams,snap.pairs,arenaBalanceOptions());
         const matchDate=arenaDateKey(db.nextMatch.date)||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Bucharest'}).format(new Date());
-        const snapshot=v6Snapshot(initialTeams,q,'Start Live V7');snapshot.labels=initialKeys.map(k=>teamNames[k]);if(arenaFixedGKOn()){const c=arenaFixedGKConfig();snapshot.fixed_keepers={orange:snap.players.find(p=>String(p.id)===c.orange),green:snap.players.find(p=>String(p.id)===c.green)};}
+        const snapshot=v6Snapshot(initialTeams,q,'Start Live V7');snapshot.labels=initialKeys.map(k=>teamNames[k]);snapshot.insights_prediction=ArenaInsights.prediction(initialTeams).map((p,i)=>({...p,label:snapshot.labels[i],ids:initialTeams[i].map(x=>String(x.id))}));if(arenaFixedGKOn()){const c=arenaFixedGKConfig();snapshot.fixed_keepers={orange:snap.players.find(p=>String(p.id)===c.orange),green:snap.players.find(p=>String(p.id)===c.green)};}
         const {data:archive,error:archiveErr}=await sb.from('arena_balance_snapshots').insert({slot,match_date:matchDate,match_time:db.nextMatch.time||null,format:initialTeams.length,snapshot,published:false}).select('id').single();
         if(archiveErr)throw Error('Configurația V6 nu a putut fi arhivată: '+archiveErr.message);
         let colorMap = {};
@@ -6998,7 +7009,7 @@ function arenaCaptainStart(){if(!arenaFixedGKValidate())return;if(!isAdmin()||wi
 async function arenaBalanceAudit(){if(!isAdmin())return;const root=document.getElementById('arenaAuditBody'),dialog=document.getElementById('arenaAuditDialog');root.textContent='Se încarcă…';dialog.showModal();const add=(s)=>{const e=document.createElement('p');e.textContent=s;root.append(e);};root.replaceChildren();const counts=[0,0,0,0];for(const h of db.history){if(h.roundsDetail?.length)continue;const m=String(h.score||'').match(/^\s*(\d+)\s*[:\-]\s*(\d+)\s*$/);if(!m)continue;const d=Math.abs(Number(m[1])-Number(m[2]));counts[d===0?0:d<=2?1:d<=4?2:3]++;}const n=counts.reduce((s,x)=>s+x,0);add('Sezon curent · meciuri simple cu scor de goluri: '+n);add('Egal: '+counts[0]+' · 1–2 goluri: '+counts[1]+' · 3–4: '+counts[2]+' · 5+: '+counts[3]);if(n)add('Meciuri strânse: '+Math.round(100*(counts[0]+counts[1])/n)+'%');add('Turele cu scor de victorii, nu goluri, sunt excluse. Aceste rezultate nu demonstrează efectul V5.');arenaAuditApplied(add);try{const ids=db.history.map(h=>h._dbId).filter(x=>x!=null);const votes=[0,0,0,0,0];for(let i=0;i<ids.length;i+=40){for(let offset=0;;offset+=500){const {data,error}=await sb.from('potm_votes').select('id,balance_feedback').in('match_id',ids.slice(i,i+40)).not('balance_feedback','is',null).order('id').range(offset,offset+499);if(error)throw error;for(const v of data||[])if(v.balance_feedback>=1&&v.balance_feedback<=5)votes[v.balance_feedback-1]++;if((data||[]).length<500)break;}}const total=votes.reduce((s,x)=>s+x,0);add('Feedback POTM · '+total+' evaluări');['Foarte dezechilibrate','Dezechilibrate','Acceptabile','Echilibrate','Foarte echilibrate'].forEach((t,i)=>add(t+': '+votes[i]));}catch(e){add('Feedback indisponibil: '+e.message);}}
 async function arenaGenerateVariants(pool,count,pairs,opts,modes){
     if(typeof Worker==='function'){
-        let worker;try{worker=new Worker('team-balance-worker.js?v=20261130f');}catch(_){worker=null;}
+        let worker;try{worker=new Worker('team-balance-worker.js?v=20261203i1');}catch(_){worker=null;}
         if(worker){return await new Promise((resolve,reject)=>{worker.onmessage=e=>{worker.terminate();e.data.error?reject(new Error(e.data.error)):resolve(e.data.variants);};worker.onerror=e=>{worker.terminate();reject(new Error(e.message||'Motorul de echilibrare nu s-a încărcat. Verifică team-balance-worker.js.'));};worker.postMessage({pool,count,pairs,opts,modes});});}
     }
     const variants=[];for(const [label,mode] of modes){await new Promise(r=>setTimeout(r,0));variants.push({...ArenaBalance.generate(pool,count,pairs,{...opts,mode}),label});}return variants;

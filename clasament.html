@@ -565,6 +565,7 @@ body{font-family:var(--font-body);background:
 .dr-adjustment-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:.71rem;gap:8px;}
 .dr-adjustment-row small{display:block;color:var(--ink-dim);font-size:.65rem;}
 </style>
+<script src="arena-insights.js?v=20261203i1"></script>
 </head>
 <body>
 
@@ -621,6 +622,7 @@ body{font-family:var(--font-body);background:
             <button class="lb-tab active" id="lbt-contrib" onclick="setLbTab('contrib')">🔥 Contribuții</button>
             <button class="lb-tab"        id="lbt-wins"    onclick="setLbTab('wins')"   >🏆 Victorii</button>
             <button class="lb-tab"        id="lbt-pen"     onclick="setLbTab('pen')"    >🥅 Penalty</button>
+            <button class="lb-tab" id="lbt-fame" onclick="setLbTab('fame')">🏅 Hall of Fame</button>
             <button class="lb-tab"        id="lbt-ovr"     onclick="setLbTab('ovr')"    >🔥 Top 10</button>
         </div>
         <div id="contribSubTabs" style="display:flex;gap:4px;margin-bottom:8px;"></div>
@@ -2361,6 +2363,7 @@ function renderMatchDetailScreen(dbId){
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
             <div class="pp-back" style="margin:0;" onclick="hideMatchDetail()">← Înapoi la Meciuri</div>
             <button type="button" class="share-match-btn" onclick="shareMatch('${h._dbId}', this)">📲 Distribuie Meci</button>
+            <button type="button" class="share-match-btn" onclick="arenaInsightsReport('${h._dbId}')">📋 Raport WhatsApp</button>
             <button type="button" class="share-match-btn" onclick="exportMatchPDF('${h._dbId}', this)" style="background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.35);color:#f87171;">📄 Export PDF</button>
         </div>
         <div class="match-detail-hero" style="background:linear-gradient(135deg,${winColor},${winColor}cc);">
@@ -3565,7 +3568,7 @@ function computeAchievements(p, stats){
         const unit = ACHIEVEMENT_UNIT_LABELS[cat]||cat;
         tiers.forEach(t=>{
             chips.push({
-                emoji: t.emoji, label: t.label, desc: `${t.threshold} ${unit}`,
+                category:cat, emoji: t.emoji, label: t.label, desc: `${t.threshold} ${unit}`,
                 how: `Ajunge la ${t.threshold} ${unit}.`,
                 unlocked: val>=t.threshold, current: Math.max(val,0), target: t.threshold, unit,
             });
@@ -3592,7 +3595,7 @@ function buildAchievementStats(p){
     };
 }
 function getPlayerAchievements(p){
-    return computeAchievements(p, buildAchievementStats(p));
+    return arenaMergeAchievements(computeAchievements(p, buildAchievementStats(p)),p);
 }
 
 // Badge compact "🏅 N" pentru rândul din clasament (înlocuiește insignele
@@ -3719,13 +3722,14 @@ function arenaDynamicProfileHtml(p){
  <div style="font-size:.68rem;color:var(--ink-dim);margin:7px 0;">Toate sezoanele · ${escapeHtml(status)}</div>
  ${chart}
  ${arenaDr2MetricsHtml(p)}
+ ${arenaInsightsProfile(p)}
  ${rows.length?`<details class="dr-adjustments"><summary>Ultimele ajustări (${rows.length}) <b style="color:${arenaDynamicColor(Number(last.delta))}">${fmt(last.delta)}</b></summary><div class="dr-adjustment-list">${[...rows].reverse().map(r=>`<div class="dr-adjustment-row"><span>${escapeHtml(r.match_date||formatIsoDateShort(r.played_at))} · ${r.fixed_keeper?'🧤 ':''}${Number(r.outcome)===1?'Victorie':Number(r.outcome)===0?'Înfrângere':Number(r.outcome)===.5?'Egal':'Ture ponderate'}${r.approximate?' ≈':''}<small>${fmt(r.before_value)} → ${fmt(r.after_value)}</small></span><b style="color:${arenaDynamicColor(Number(r.delta))}">${fmt(r.delta)}</b></div>`).join('')}</div></details>`:''}<p style="font-size:.65rem;color:var(--ink-dim);">≈ Rating de bază estimat pentru istoricul fără snapshot. V2: rezultatul, contribuția individuală și influența statistică. Datele lipsă sunt neutre.</p>`;
 }
 function arenaDynamicMatchHtml(rows){
  const ids=new Set(rows.map(r=>String(r._dbId))), all=(db.dynamicHistory||[]).filter(r=>ids.has(String(r.match_id)));
  if(!all.length)return '<p style="font-size:.7rem;color:#8b96a8;margin-top:12px;">Dynamic Rating: fără ajustări disponibile pentru acest meci.</p>';
  const group=new Map();for(const r of all){const id=String(r.player_id),p=db.players.find(p=>String(p.id)===id);if(!group.has(id))group.set(id,{name:p?.name||id,delta:0,keeper:r.fixed_keeper,approx:false});const x=group.get(id);x.delta+=Number(r.delta)||0;x.approx||=r.approximate;}
- return `<details style="margin-top:14px;" open><summary style="font-weight:700;font-size:.8rem;cursor:pointer;">📈 Dynamic Rating · ajustări pe confruntare</summary>${[...group.values()].sort((a,b)=>b.delta-a.delta).map(r=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #303a45;font-size:.74rem;"><span>${r.keeper?'🧤 ':''}${escapeHtml(r.name)}${r.approx?' ≈':''}</span><b style="color:${arenaDynamicColor(r.delta)}">${arenaDynamicText(r.delta)}</b></div>`).join('')}</details>`;
+ return arenaPairPredictionHtml(rows)+`<details style="margin-top:14px;" open><summary style="font-weight:700;font-size:.8rem;cursor:pointer;">📈 Dynamic Rating · ajustări pe confruntare</summary>${[...group.values()].sort((a,b)=>b.delta-a.delta).map(r=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #303a45;font-size:.74rem;"><span>${r.keeper?'🧤 ':''}${escapeHtml(r.name)}${r.approx?' ≈':''}</span><b style="color:${arenaDynamicColor(r.delta)}">${arenaDynamicText(r.delta)}</b></div>`).join('')}</details>`;
 }
 function buildRatingHistoryChart(p){
     const points = (db.ratingHistory && db.ratingHistory[p.id]) || [];
@@ -3893,6 +3897,7 @@ function renderPlayerProfile(name){
         wins:p.wins||0, games:p.games||0, assists:getCurrentAssists(p.name), bestMatchGoals: achBestGoals.value,
         bestMatchAssists: getBestSingleMatchAssists(p.name).value, rating, teammateWins: achTeammate ? achTeammate.wins : 0, streak: getLongestWinStreak(p)
     });
+    arenaMergeAchievements(achievements,p);
     ppCurrentAchievements = achievements; // pentru showAchievementInfo(i)
     const form = getFormIndex(p);
     const myAwards = (db.playerAwards||[]).filter(a=>a.player_id===p.id);
@@ -4037,6 +4042,7 @@ function renderPlayerProfile(name){
     `;
 
     const chemistryHtml = `
+        ${arenaInsightsChemistryProfile(p,scopeHist)}
         <div class="stats-section">
             <div class="pp-section-title">🤝 CHIMIE — toți coechipierii</div>
             <div style="font-size:.72rem;color:var(--ink-dim);margin-bottom:10px;">Sortat după victorii jucate împreună. Minim ${PP_MIN_TEAMMATE_GAMES} meciuri comune ca să apară.</div>
@@ -4301,6 +4307,7 @@ function renderComparePage(nameA, nameB){
 
         <div class="stats-section" style="margin-bottom:14px;">
             <div class="pp-section-title">STATISTICI</div>
+            ${arenaInsightsCompare(a,b,statRow)}
             ${statRow('Meciuri', scA.games, scB.games)}
             ${statRow('Victorii', scA.wins, scB.wins)}
             ${statRow('Înfrângeri', scA.losses, scB.losses, false)}
@@ -4779,6 +4786,7 @@ function renderLeaderboard(){
     // Top 10 Formă — Current OVR (Base OVR + Form Delta din smart-rating.js) +
     // tendință (▲/▼/=). La fel ca Premii: randat direct, fără logica de
     // period/season de mai jos — OVR-ul e "acum", nu per sezon selectat.
+    if (currentLbTab === 'fame') { content.innerHTML=arenaInsightsFame(); return; }
     if (currentLbTab === 'ovr') {
         renderOvrLeaderboard(content);
         return;
@@ -5228,7 +5236,7 @@ async function loadAll(){
             const potmPlayer = potmWinnerId != null ? db.players.find(p=>p.id==potmWinnerId) : null;
 
             return {
-                _dbId: h.id, date: h.date, winner: h.winner, score: h.score,
+                _dbId: h.id, date: h.date, winner: h.winner, score: h.score, teamAId:h.team_a_id,teamBId:h.team_b_id,playedPositions:h.played_positions||{},balanceSnapshotId:h.balance_snapshot_id||null,liveSessionKey:h.live_session_key||null,
                 imbalanced: h.imbalanced||false,
                 orangePlayers: canonicalHistoryTeam(h.orange_players,h.identity_roster?.orange_players), greenPlayers: canonicalHistoryTeam(h.green_players,h.identity_roster?.green_players), blackPlayers: canonicalHistoryTeam(h.black_players,h.identity_roster?.black_players),
                 roundsDetail: enrichRoundGoalsWithAssists(canonicalHistoryRounds(h.rounds_detail), goals), playerGoals, playerAssists, playerPenaltyGoals, playerConceded, topScorer, teamGoals,
@@ -5640,6 +5648,41 @@ async function submitPotmVote(){
         showToast('⚠️ Eroare: '+e.message);
     }
 }
+
+// Arena Insights – career achievements, no changes to seasonal scoring or V2.
+let arenaInsightsCache=null, arenaLegendCache=null;
+function arenaInsightsData(hist=db.history){
+ if(hist!==db.history)return ArenaInsights.build(hist,db.dynamicHistory||[],db.players);
+ if(!arenaInsightsCache||arenaInsightsCache.hist!==db.history||arenaInsightsCache.ledger!==db.dynamicHistory||arenaInsightsCache.players!==db.players){arenaInsightsCache={hist:db.history,ledger:db.dynamicHistory,players:db.players,data:ArenaInsights.build(db.history,db.dynamicHistory||[],db.players)};arenaLegendCache=null;}
+ return arenaInsightsCache.data;
+}
+function arenaInsightStat(p){return arenaInsightsData().pstats.get(String(p.id));}
+function arenaInsightLegends(){
+ if(arenaLegendCache)return arenaLegendCache;const counts=new Map();
+ for(const season of new Set(db.history.map(h=>h.season).filter(Boolean))){const eligible=computeSeasonMotmCandidates(season).filter(c=>c.eligible);if(eligible.length&&(!eligible[1]||eligible[0].score>eligible[1].score)){const n=eligible[0].name;counts.set(n,(counts.get(n)||0)+1);}}
+ return arenaLegendCache=counts;
+}
+function arenaInsightsAchievements(p){const s=arenaInsightStat(p);if(!s)return [];const records=[
+ ['streak','🔥','On Fire',s.longest,5,'victorii consecutive','Câștigă cinci confruntări consecutive.'],
+ ['goals','⚽','Centurion',s.allGoals,100,'goluri de carieră','Marchează 100 de goluri normale.'],
+ ['assists','🤝','The Provider',s.allAssists,50,'assisturi de carieră','Înregistrează 50 de assisturi.'],
+ ['clean_rounds','🧱','The Wall',s.clean,10,'ture fără gol primit','Participă la 10 ture confirmate fără gol primit de echipa ta; portarii ficși sunt evaluați pe poarta lor.'],
+ ['mvp_count','👑','MVP King',p.careerMvpCount||0,20,'MVP-uri','Obține 20 de MVP-uri statistice sau atribuite.'],
+ ['comeback','📈','Comeback',s.comeback,10,'puncte Dynamic Rating recuperate','Recuperează cel puțin 10 puncte de la un minim anterior al Dynamic Rating.'],
+ ['games','📅','Loyal Player',s.games,100,'confruntări','Participă la 100 de confruntări.'],
+ ['giant','⚔️','Giant Slayer',s.giant,10,'victorii ca outsider','Câștigă 10 confruntări în care scorul așteptat al echipei era de cel mult 40%.'],
+ ['legend','🏆','Legend',arenaInsightLegends().get(p.name)||0,3,'sezoane arhivate câștigate','Terminǎ pe primul loc unic în trei sezoane arhivate, conform Omul Sezonului.']];
+ return records.map(([category,emoji,label,current,target,unit,how])=>({category,emoji,label,current:Math.round((current||0)*100)/100,target,unit,how,desc:how,unlocked:current>=target}));
+}
+function arenaMergeAchievements(existing,p){for(const x of arenaInsightsAchievements(p)){const old=existing.find(a=>a.category===x.category&&a.target===x.target);if(old&&['goals','games','streak','assists','mvp_count'].includes(x.category)){old.label=old.label===x.label?old.label:`${old.label} · ${x.label}`;old.how=x.how;old.current=x.current;old.unlocked=x.unlocked;}else existing.push(x);}return existing;}
+const aiFmt=n=>n==null?'—':Number(n).toFixed(2).replace('.',',');
+const aiEsc=s=>escapeHtml(s??'—');
+function arenaInsightsProfile(p){const s=arenaInsightStat(p);if(!s)return '';const pos=Object.entries(s.positions).map(([k,v])=>`${aiEsc(k)} · ${v.n} ${k==='GK'?'observații':'confruntări'} · ${Math.round(v.sum/v.n*100)}% rezultat`).join('<br>');const tiles=[['Constanța rezultatelor',s.consistency==null?'—':s.consistency+'/100',s.consistencyN+' confruntări cu așteptări'],['Clutch',s.clutch,s.clutchSamples+' ture strânse eligibile'],['Giant Killer',s.giant,s.giantSamples+' confruntări ca outsider'],['Rating Peak',aiFmt(s.peak),'OVR istoric'],['Comeback','+'+aiFmt(s.comeback),'recuperare maximă'],['The Wall',s.clean,s.cleanSamples+' ture verificate']];return `<details class="dr-adjustments"><summary>📊 Analiză avansată</summary><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0;">${tiles.map(([n,v,sub])=>`<div style="border:1px solid var(--line);border-radius:8px;padding:8px;"><small>${n}</small><div style="font-size:1.05rem;font-weight:800;">${v}</div><small style="color:var(--ink-dim)">${sub}</small></div>`).join('')}</div><div style="font-size:.74rem;line-height:1.6"><b>Position Impact · poziții efectiv înregistrate</b><br>${pos||'Nu există poziții consemnate pentru acest jucător.'}</div><p style="font-size:.66rem;color:var(--ink-dim);line-height:1.5">Constanța este dispersia rezultatelor ajustate la adversar (ultimele 30, minim 8), nu o notă individuală de joc. Clutch: gol/assist care a stabilit avantajul final într-o tură câștigată la un gol. Fără cronologii reconstruite sau penalty-uri. Rating Peak și Comeback provin din istoricul V2, care poate fi recalculat.</p></details>`;}
+function arenaInsightsChemistryProfile(p,hist){const data=arenaInsightsData(hist),s=data.pstats.get(String(p.id));if(!s)return '';const mates=data.summarize(s.mates).sort((a,b)=>b.adjusted-a.adjusted),opps=data.summarize(s.opps).sort((a,b)=>a.adjusted-b.adjusted);const row=(x)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:.74rem"><span>${aiEsc(data.byId.get(x.id)?.name)}<small style="display:block;color:var(--ink-dim)">${x.n} confruntări cu așteptări${x.approx?' · '+x.approx+' aprox.':''}</small></span><b style="color:${arenaDynamicColor(x.adjusted)}">${arenaDynamicText(x.adjusted*100)} pp</b></div>`;return `<div class="stats-section"><div class="pp-section-title">🤝 CHEMISTRY 2.0</div><small>Rezultat minus așteptări, regularizat; minim 5 confruntări eligibile per pereche. Valorile aproximative au pondere redusă. Nu dovedește cauzalitatea.</small><h4 style="margin:12px 0 3px">Best Partner · peste așteptări</h4>${mates.length?mates.slice(0,5).map(row).join(''):'Date insuficiente.'}<h4 style="margin:12px 0 3px">Nemesis · sub așteptări</h4>${opps.length?opps.slice(0,5).map(row).join(''):'Date insuficiente.'}</div>`;}
+function arenaInsightsCompare(a,b,statRow){const ca=eaGetPlayerCard(a),cb=eaGetPlayerCard(b),sa=arenaInsightStat(a),sb=arenaInsightStat(b);const keys=ca.isGk&&cb.isGk?['DIV','HAN','KIC','REF','POS','SPD']:!ca.isGk&&!cb.isGk?['PAC','SHO','PAS','DRI','DEF','PHY']:[];const pt=(i,r)=>{const theta=(i*60-90)*Math.PI/180;return [150+88*r*Math.cos(theta),115+88*r*Math.sin(theta)];};const points=(arr)=>arr.map((r,i)=>pt(i,r).join(',')).join(' ');const radar=keys.length?`<svg viewBox="0 0 300 230" width="100%" style="max-height:250px;display:block;margin:auto" role="img" aria-label="Comparație atribute manuale">${[.25,.5,.75,1].map(r=>`<polygon points="${points(Array(6).fill(r))}" fill="none" stroke="currentColor" opacity=".18"/>`).join('')}${keys.map((k,i)=>{const [x,y]=pt(i,1.18);return `<text x="${x}" y="${y+4}" font-size="10" text-anchor="middle" fill="currentColor">${k}</text>`;}).join('')}<polygon points="${points(keys.map(k=>(Number(ca.attrs[k])||0)/100))}" fill="#f59e0b" fill-opacity=".15" stroke="#f59e0b" stroke-width="2"/><polygon points="${points(keys.map(k=>(Number(cb.attrs[k])||0)/100))}" fill="#34d399" fill-opacity=".15" stroke="#34d399" stroke-width="2"/></svg><p style="text-align:center;font-size:.73rem"><span style="color:#f59e0b">${aiEsc(a.name)}</span> · <span style="color:#34d399">${aiEsc(b.name)}</span></p>`:'<small>Roluri diferite: atributele de portar și de câmp nu se compară direct.</small>';return `${radar}${statRow('Base OVR',ca.baseOVR,cb.baseOVR)}${statRow('Dynamic',aiFmt(ca.dynamicRating),aiFmt(cb.dynamicRating))}${statRow('Rating Peak',aiFmt(sa?.peak),aiFmt(sb?.peak))}${statRow('Comeback',aiFmt(sa?.comeback),aiFmt(sb?.comeback))}${statRow('Clutch',sa?.clutch??'—',sb?.clutch??'—')}${statRow('The Wall',sa?.clean??'—',sb?.clean??'—')}${statRow('Giant Killer',sa?.giant??'—',sb?.giant??'—')}`;}
+function arenaInsightsFame(){const data=arenaInsightsData();const records=[['⚽ Goluri de carieră','allGoals'],['🅰️ Assisturi de carieră','allAssists'],['📅 Confruntări','games'],['🔥 Serie de victorii','longest'],['🧱 Ture fără gol primit','clean'],['📈 Cea mai mare recuperare','comeback'],['⭐ Rating Peak','peak'],['⚔️ Victorii ca outsider','giant'],['🎯 Contribuții decisive','clutch']];const items=records.map(([label,key])=>{const values=[...data.pstats].filter(([,s])=>s[key]!=null&&s[key]>0).sort((a,b)=>b[1][key]-a[1][key]);if(!values.length)return [label,'—','Date insuficiente'];const max=values[0][1][key];return [label,aiFmt(max).replace(/,00$/,''),values.filter(([,s])=>s[key]===max).map(([id])=>data.byId.get(id)?.name).join(', ')];});let maxG=0,maxA=0,bestG=[],bestA=[];for(const item of groupHistoryForDisplay(db.history)){const g=new Map(),a=new Map();for(const h of item.rows){for(const [n,v] of Object.entries(h.playerGoals||{}))g.set(n,(g.get(n)||0)+Number(v));for(const [n,v] of Object.entries(h.playerAssists||{}))a.set(n,(a.get(n)||0)+Number(v));}for(const [n,v] of g){if(v>maxG){maxG=v;bestG=[];}if(v===maxG&&v>0)bestG.push(n+' · '+item.rows[0].date);}for(const [n,v] of a){if(v>maxA){maxA=v;bestA=[];}if(v===maxA&&v>0)bestA.push(n+' · '+item.rows[0].date);}}items.push(['⚽ Goluri într-o seară',maxG||'—',bestG.join(' / ')||'—'],['🅰️ Assisturi într-o seară',maxA||'—',bestA.join(' / ')||'—']);return `<div class="stats-section"><div class="pp-section-title">🏆 HALL OF FAME</div><p style="font-size:.75rem;color:var(--ink-dim)">Recorduri din toate sezoanele. Include jucători inactivi; egalitățile sunt păstrate. Se recalculează dacă istoricul este corectat.</p>${items.map(([n,v,who])=>`<div style="padding:11px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center"><div style="flex:1"><b>${n}</b><div style="font-size:.75rem;color:var(--ink-dim);margin-top:4px">${aiEsc(who)}</div></div><strong style="font-size:1.2rem">${v}</strong></div>`).join('')}</div>`;}
+function arenaPairPredictionHtml(rows){const out=[];for(const h of rows){const t=ArenaInsights.teams(h),lr=(db.dynamicHistory||[]).filter(r=>String(r.match_id)===String(h._dbId)&&!r.fixed_keeper);if(t.length!==2)continue;const names=new Set(t[0].names),id=new Set(db.players.filter(p=>names.has(p.name)).map(p=>String(p.id))),r=lr.find(x=>id.has(String(x.player_id))&&x.expected!=null&&x.outcome!=null);if(!r)continue;const ex=Number(r.expected),actual=Number(r.outcome),names2=getRowTeamNames(h);out.push(`<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:.73rem"><b>${aiEsc(names2.join(' – '))}</b> · ${r.approximate?'≈ ':''}${Math.round(100*ex)}% scor așteptat ${aiEsc(names2[0])} · rezultat ${actual===1?'victorie':actual===.5?'egal':'înfrângere'}<br><small>Diferență față de așteptări: ${arenaDynamicText((actual-ex)*100)} pp</small></div>`);}return out.length?`<details class="dr-adjustments"><summary>🎯 Predicție vs. rezultat</summary>${out.join('')}<small>Scorul așteptat Elo al confruntării, nu probabilitate calibrată de câștig al serii. ≈ istoric reconstruit.</small></details>`:'';}
+async function arenaInsightsReport(id){const h=db.history.find(x=>String(x._dbId)===String(id));if(!h)return;const rows=getSessionRowsFor(h);const m=computeSessionMvpWinner([...rows].reverse()),p=computePotmWinnerForRows(rows),pn=db.players.find(x=>String(x.id)===String(p.winnerId));let feedback=null;try{const {data,error}=await sb.from('potm_votes').select('balance_feedback').in('match_id',rows.map(r=>r._dbId));if(!error){const a=(data||[]).map(r=>Number(r.balance_feedback)).filter(n=>n>=1&&n<=5);if(a.length)feedback=aiFmt(ArenaInsights.avg(a))+'/5 ('+a.length+' evaluări disponibile)';}}catch(_){}const url=new URL('clasament.html?match_id='+encodeURIComponent(id),location.href);const txt=ArenaInsights.report(rows,db.dynamicHistory,db.players,{mvp:m?.name,potm:pn?.name,feedback,link:url.href});const d=document.createElement('dialog');d.style.cssText='max-width:min(94vw,540px);width:100%;border-radius:12px;background:var(--surface,#121923);color:var(--ink,#fff);border:1px solid var(--line,#444);padding:16px';const title=document.createElement('h3');title.textContent='Raport WhatsApp';const ta=document.createElement('textarea');ta.readOnly=true;ta.value=txt;ta.style.cssText='width:100%;height:280px;padding:10px;font:inherit;background:var(--surface-2,#1b2431);color:inherit;border:1px solid var(--line,#444);border-radius:8px';const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';function btn(label,fn){const b=document.createElement('button');b.className='share-match-btn';b.textContent=label;b.onclick=fn;row.append(b);}btn('Copiază',async()=>{try{await navigator.clipboard.writeText(txt);showToast('Raport copiat.');}catch(_){ta.select();document.execCommand('copy');}});btn('WhatsApp',()=>window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank','noopener,noreferrer'));btn('Închide',()=>d.close());d.append(title,ta,row);d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();}
 
 loadAll().then(handleUrlDeepLink);
 </script>

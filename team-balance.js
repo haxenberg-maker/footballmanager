@@ -21,8 +21,8 @@ const ArenaBalance = (()=>{
    const caps=field.length?[avg(field.map(p=>a(p,'STA'))),avg(field.map(p=>a(p,'WRK'))),avg(field.map(p=>a(p,'IQ'))),avg(field.map(p=>a(p,'TMW'))),avg(field.map(p=>.5*a(p,'SHO')+.3*a(p,'DRI')+.2*a(p,'PAC'))),avg(field.map(p=>.5*a(p,'DEF')+.3*a(p,'IQ')+.2*a(p,'PHY'))),avg(field.map(p=>.5*a(p,'PAS')+.3*a(p,'IQ')+.2*a(p,'TMW')))]:Array(7).fill(null);
    const tiers=[0,0,0,0];field.forEach(p=>{if(Number.isInteger(p.tier))tiers[p.tier]++;});
    const ratings=field.map(p=>p.rating).sort((a,b)=>b-a); const reliance=ratings.length?ratings[0]-avg(ratings):0;
-   let repeat=0,pairN=0;for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++){repeat+=pairs[key(t[i].id,t[j].id)]||0;pairN++;}
-   return {tactical,n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs,pace,mobility,fast,styles,boxToBox:styles.box_to_box||0,caps,tiers,reliance,repeat:pairN?repeat/pairN:0};
+   let repeat=0,pairN=0,chem=0;for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++){const pk=key(t[i].id,t[j].id);repeat+=pairs[pk]||0;chem+=Number(options.chemistry?.[pk])||0;pairN++;}
+   return {tactical,n:t.length,ovr:avg(t.map(p=>p.rating)),roles,attrs,gkAttrs,pace,mobility,fast,styles,boxToBox:styles.box_to_box||0,caps,tiers,reliance,chemistry:t.length?chem/t.length:0,repeat:pairN?repeat/pairN:0};
   });
   const empty=stats.filter(t=>!t.n).length;
   const sizeGap=spread(stats.map(t=>t.n)), ratingGap=spread(stats.filter(t=>t.n).map(t=>t.ovr));
@@ -47,7 +47,8 @@ const ArenaBalance = (()=>{
   const complementGap=spread(stats.map(t=>t.tactical.combos));
   const eliteGap=Math.max(0,spread(stats.map(t=>t.tactical.elite))-1);
   const topGap=spread(stats.map(t=>t.tactical.top2).filter(x=>x!=null));
-  const penalties={impact:impactGap*weights.impact,endurance:endGap*weights.endurance,complement:complementGap*weights.complement,antistack:(eliteGap*5+topGap*.45)*weights.antistack,collective:collectiveGap*weights.collective,depth:(tierGap*4+coverageGap*3+relianceGap*.25)*weights.depth,diversity:diversity*weights.diversity,pace:(paceGap+fastGap*4)*weights.pace,mobility:mobilityGap*weights.mobility,playstyles:styleGap*weights.playstyles,rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
+  const chemistryGap=spread(stats.map(t=>t.chemistry));
+  const penalties={chemistry:chemistryGap*12,impact:impactGap*weights.impact,endurance:endGap*weights.endurance,complement:complementGap*weights.complement,antistack:(eliteGap*5+topGap*.45)*weights.antistack,collective:collectiveGap*weights.collective,depth:(tierGap*4+coverageGap*3+relianceGap*.25)*weights.depth,diversity:diversity*weights.diversity,pace:(paceGap+fastGap*4)*weights.pace,mobility:mobilityGap*weights.mobility,playstyles:styleGap*weights.playstyles,rating:ratingGap*weights.rating,positions:roleGap*weights.positions,attributes:attrGap*weights.attributes,keeperAttributes:keeperGap*weights.keepers,size:Math.max(0,sizeGap-1)*25+empty*35,keepers:gkExcess*20};
   const cost=Object.values(penalties).reduce((s,n)=>s+n,0);
   return {stats,score:clamp(Math.round(100*Math.exp(-(cost-penalties.diversity)/100)),0,100),cost,sizeGap,ratingGap,gkTotal,gkGap,gkExcess,missingGK,roleGap,attrGap,maxAttrGap,attrGaps,keeperGap,paceGap,mobilityGap,fastGap,boxGap,styleGap,empty,penalties,collectiveGap,tierGap,coverageGap,relianceGap,diversity};
  }
