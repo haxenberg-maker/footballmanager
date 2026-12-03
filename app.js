@@ -2759,7 +2759,7 @@ function copyTeams(){
         const c=arenaFixedGKConfig(),lines=['⚽ 3 echipe · 2 portari ficși'];
         for(const [i,k] of ['orange','green'].entries())lines.push('🧤 Poarta '+(i+1)+': '+db.players.find(p=>String(p.id)===c[k])?.name);
         for(const k of ['orange','green','bench'])lines.push('',teamNames[k]||k,...db.players.filter(p=>p.status===k&&!arenaIsFixedGK(p.id)).map(p=>'• '+p.name));
-        navigator.clipboard?.writeText(lines.join('\n')).then(()=>showToast('Echipe și portari copiați.')).catch(()=>showToast('Eroare clipboard.'));return;
+        copyTextToClipboard(lines.join('\n'));return;
     }
 
     const oP = db.players.filter(p=>p.status==='orange');
@@ -2815,9 +2815,7 @@ function copyTeams(){
         `📱 Arena Friends FC`
     ].join('\n');
 
-    navigator.clipboard?.writeText(text)
-        .then(()=>showToast('📋 Echipe copiate cu rating și șanse!'))
-        .catch(()=>showToast('❌ Eroare clipboard'));
+    return copyTextToClipboard(text);
 }
 
 // Native desktop drag-and-drop; touch devices retain the move sheet.
@@ -2953,16 +2951,18 @@ function exportTeamsText(){
 
     window._exportRaw = textRaw;
     const overlay=document.createElement('div');
-    overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:300;display:flex;align-items:flex-end;justify-content:center;';
+    overlay.className='arena-export-overlay';
+    overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1100;display:flex;align-items:center;justify-content:center;';
     overlay.innerHTML=`<div style="background:#fff8ed;width:100%;max-width:480px;border-radius:16px 16px 0 0;border:1px solid #d3bd8c;border-bottom:none;padding:18px;">
         <div style="font-family:'Bebas Neue',sans-serif;font-size:1.1rem;letter-spacing:2px;margin-bottom:12px;">📋 Exportă Echipe</div>
-        <pre id="exportPreview" style="background:#f5e9d4;border:1px solid var(--border);border-radius:8px;padding:12px;font-family:'Rajdhani',sans-serif;font-size:.85rem;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin-bottom:12px;">${textEmoji}</pre>
-        <div style="display:flex;gap:6px;">
-            <button onclick="this.closest('div[style*=fixed]').remove()" style="padding:10px 12px;border-radius:9px;background:#fdf3df;border:1px solid #d3bd8c;color:#7d6849;cursor:pointer;font-size:.78rem;">✕</button>
-            <button id="exportBtnEmoji" onclick="navigator.clipboard.writeText(document.getElementById('exportPreview').textContent).then(()=>{this.textContent='✅ Copiat!';setTimeout(()=>this.textContent='📋 Cu Emoji',1500);})" style="flex:1;padding:10px;border-radius:9px;font-family:'Bebas Neue',sans-serif;font-size:.9rem;letter-spacing:1.5px;cursor:pointer;background:linear-gradient(135deg,#dff3df,var(--green));border:1px solid var(--green);color:#3a2f1f;">📋 Cu Emoji</button>
-            <button onclick="navigator.clipboard.writeText(window._exportRaw||'').then(()=>{this.textContent='✅ Copiat!';setTimeout(()=>this.textContent='📄 RAW',1500);})" style="flex:1;padding:10px;border-radius:9px;font-family:'Bebas Neue',sans-serif;font-size:.9rem;letter-spacing:1.5px;cursor:pointer;background:linear-gradient(135deg,#dde9ff,var(--accent));border:1px solid var(--accent);color:#3a2f1f;">📄 RAW</button>
+        <pre id="exportPreview" style="background:#f5e9d4;border:1px solid var(--border);border-radius:8px;padding:12px;font-family:'Rajdhani',sans-serif;font-size:.85rem;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin-bottom:12px;"></pre>
+        <div class="arena-export-actions" style="display:flex;gap:6px;">
+            <button aria-label="Închide exportul" onclick="this.closest('.arena-export-overlay').remove()" style="padding:10px 12px;border-radius:9px;background:#fdf3df;border:1px solid #d3bd8c;color:#7d6849;cursor:pointer;font-size:.78rem;">✕</button>
+            <button id="exportBtnEmoji" onclick="copyTextToClipboard(document.getElementById('exportPreview').textContent,this)" style="flex:1;padding:10px;border-radius:9px;font-family:'Bebas Neue',sans-serif;font-size:.9rem;letter-spacing:1.5px;cursor:pointer;background:linear-gradient(135deg,#dff3df,var(--green));border:1px solid var(--green);color:#3a2f1f;">📋 Cu Emoji</button>
+            <button onclick="copyTextToClipboard(window._exportRaw||'',this)" style="flex:1;padding:10px;border-radius:9px;font-family:'Bebas Neue',sans-serif;font-size:.9rem;letter-spacing:1.5px;cursor:pointer;background:linear-gradient(135deg,#dde9ff,var(--accent));border:1px solid var(--accent);color:#3a2f1f;">📄 RAW</button>
         </div>
     </div>`;
+    overlay.querySelector('#exportPreview').textContent=textEmoji;
     document.body.appendChild(overlay);
     overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
 }
@@ -3024,7 +3024,8 @@ function exportTeamsTable() {
     const tableHtml = `<table style="width:100%;border-collapse:collapse;font-family:'Rajdhani',sans-serif;font-size:.82rem;color:#4a3c28;"><tr>${cols}</tr></table>`;
 
     const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:300;display:flex;align-items:center;justify-content:center;padding:12px;';
+    overlay.className='arena-export-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:1100;display:flex;align-items:center;justify-content:center;padding:12px;';
     overlay.innerHTML = `
         <div style="background:#fffaf0;width:100%;max-width:640px;border-radius:14px;border:1px solid #e3d3ac;overflow:hidden;max-height:90vh;display:flex;flex-direction:column;">
             <div style="padding:12px 16px;border-bottom:1px solid #e3d3ac;display:flex;align-items:center;justify-content:space-between;">
@@ -5600,16 +5601,11 @@ function getEligiblePlayers(){
 // Copiază în clipboard lista alfabetică a jucătorilor confirmați/activi,
 // FĂRĂ nicio referire la echipă (Portocaliu/Verde/Bancă) — utilă pentru
 // a trimite rapid „cine vine" într-un grup, fără să dai spoiler la echipe.
-function copyConfirmedPresence(){
-    const players = getEligiblePlayers();
-    if(!players.length){ showToast('⚠️ Niciun jucător confirmat momentan!'); return; }
-    const sortedNames = [...players].map(p=>p.name).sort((a,b)=>a.localeCompare(b,'ro'));
-    const text = sortedNames.map((n,i)=>`${i+1}. ${n}`).join('\n');
-    navigator.clipboard.writeText(text).then(()=>{
-        showToast(`✅ Copiat! ${sortedNames.length} jucători confirmați (ordine alfabetică).`);
-    }).catch(()=>{
-        showToast('⚠️ Nu am putut copia în clipboard — verifică permisiunile browserului.');
-    });
+function copyConfirmedPresence(btnEl){
+    const players=getEligiblePlayers();
+    if(!players.length){showToast('⚠️ Niciun jucător confirmat momentan!');return;}
+    const sortedNames=[...players].map(p=>p.name).sort((a,b)=>a.localeCompare(b,'ro'));
+    return copyTextToClipboard(sortedNames.map((n,i)=>`${i+1}. ${n}`).join('\n'),btnEl);
 }
 
 function snapshotTeams(){
