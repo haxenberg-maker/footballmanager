@@ -3664,6 +3664,20 @@ function arenaDrChartKey(event,svg){
     event.preventDefault();const i=Number(svg.dataset.selected)||0;
     arenaDrSelectPoint(svg,event.key==='Home'?0:event.key==='End'?count-1:Math.max(0,Math.min(count-1,i+(event.key==='ArrowRight'?1:-1))));
 }
+
+function arenaDr2MetricsHtml(p){
+ const m=db.dynamicMetrics?.get(String(p.id));if(!m)return '';
+ const conf=Number(m.confidence)||0,inf=Number(m.influence)||0,form=m.recent_form==null?'—':Math.round(Number(m.recent_form)*100)+'%',ratio=m.performance_ratio==null?'—':Math.round(Number(m.performance_ratio)*100)+'%';
+ const confidence=conf>=.7?'Ridicată':conf>=.35?'Medie':'Redusă';
+ const style='padding:8px;border:1px solid var(--border);border-radius:8px;min-width:0;';
+ return `<details style="margin:10px 0;"><summary style="font-size:.78rem;cursor:pointer;font-weight:700;">Impact individual · ${confidence.toLowerCase()} încredere</summary><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px;">
+ <div style="${style}"><small>Influență ajustată</small><div style="font-weight:800;color:${arenaDynamicColor(inf)};">${m.appearances===m.keeper_appearances?'—':arenaDynamicText(inf)+' / 100'}</div></div>
+ <div style="${style}"><small>Încredere în estimare</small><div style="font-weight:800;">${Math.round(conf*100)}% · ${confidence}</div><small>${m.appearances} confruntări</small></div>
+ <div style="${style}"><small>Forma recentă (V=1, E=½)</small><div style="font-weight:800;">${form}</div><small>${m.recent_count} confruntări</small></div>
+ <div style="${style}"><small>Contribuție ofensivă / așteptări rol</small><div style="font-weight:800;">${ratio}</div><small>${m.performance_samples} confruntări cu date eligibile</small></div></div>
+ <p style="font-size:.65rem;line-height:1.5;color:var(--ink-dim);margin-top:6px;">Influență: estimare regularizată în funcție de loturi și adversari. Nu este o măsură completă a valorii individuale. Forma recentă nu este bonus separat. Datele lipsă nu sunt eșecuri. Evaluările manuale nu sunt afișate.</p></details>`;
+}
+
 function arenaDynamicProfileHtml(p){
  const c=eaGetPlayerCard(p), rows=(db.dynamicHistory||[]).filter(r=>String(r.player_id)===String(p.id)).sort((a,b)=>Number(a.sequence_no)-Number(b.sequence_no));
  const status=!db.dynamicState?'Dynamic Rating indisponibil. Verifică migrarea SQL.':db.dynamicState.revision!==db.dynamicState.applied_revision?'Rating în așteptarea recalculării.':`${db.dynamicState.processed} confruntări procesate · ${db.dynamicState.skipped} omise`;
@@ -3680,7 +3694,8 @@ function arenaDynamicProfileHtml(p){
  <div><small>Base</small><div style="font-size:1.45rem;font-weight:800;">${c.baseOVR}</div></div><div><small>Dynamic</small><div style="font-size:1.45rem;font-weight:800;color:${arenaDynamicColor(c.dynamicRating)};">${fmt(c.dynamicRating)}</div></div><div><small>Efectiv</small><div style="font-size:1.45rem;font-weight:800;">${c.effectiveOVR.toFixed(2)}</div></div></div>
  <div style="font-size:.68rem;color:var(--ink-dim);margin:7px 0;">Toate sezoanele · ${escapeHtml(status)}</div>
  ${chart}
- ${rows.length?`<details class="dr-adjustments"><summary>Ultimele ajustări (${rows.length}) <b style="color:${arenaDynamicColor(Number(last.delta))}">${fmt(last.delta)}</b></summary><div class="dr-adjustment-list">${[...rows].reverse().map(r=>`<div class="dr-adjustment-row"><span>${escapeHtml(r.match_date||formatIsoDateShort(r.played_at))} · ${r.fixed_keeper?'🧤 ':''}${Number(r.outcome)===1?'Victorie':Number(r.outcome)===0?'Înfrângere':Number(r.outcome)===.5?'Egal':'Ture ponderate'}${r.approximate?' ≈':''}<small>${fmt(r.before_value)} → ${fmt(r.after_value)}</small></span><b style="color:${arenaDynamicColor(Number(r.delta))}">${fmt(r.delta)}</b></div>`).join('')}</div></details>`:''}<p style="font-size:.65rem;color:var(--ink-dim);">≈ Rating de bază estimat pentru istoricul fără snapshot. Golurile și assisturile nu influențează formula.</p>`;
+ ${arenaDr2MetricsHtml(p)}
+ ${rows.length?`<details class="dr-adjustments"><summary>Ultimele ajustări (${rows.length}) <b style="color:${arenaDynamicColor(Number(last.delta))}">${fmt(last.delta)}</b></summary><div class="dr-adjustment-list">${[...rows].reverse().map(r=>`<div class="dr-adjustment-row"><span>${escapeHtml(r.match_date||formatIsoDateShort(r.played_at))} · ${r.fixed_keeper?'🧤 ':''}${Number(r.outcome)===1?'Victorie':Number(r.outcome)===0?'Înfrângere':Number(r.outcome)===.5?'Egal':'Ture ponderate'}${r.approximate?' ≈':''}<small>${fmt(r.before_value)} → ${fmt(r.after_value)}</small></span><b style="color:${arenaDynamicColor(Number(r.delta))}">${fmt(r.delta)}</b></div>`).join('')}</div></details>`:''}<p style="font-size:.65rem;color:var(--ink-dim);">≈ Rating de bază estimat pentru istoricul fără snapshot. V2: rezultatul, contribuția individuală și influența statistică. Datele lipsă sunt neutre.</p>`;
 }
 function arenaDynamicMatchHtml(rows){
  const ids=new Set(rows.map(r=>String(r._dbId))), all=(db.dynamicHistory||[]).filter(r=>ids.has(String(r.match_id)));
@@ -5043,7 +5058,7 @@ async function loadAll(){
         // bordaVotes/mvpWinCount/mvpLossCount nu mai erau folosite nicăieri în
         // pagină (cod mort, doar tăiau timp din load).
         const [
-            tagsRes, algoRes, playersRes, histRes, goalsRes, potmRes, awardsRes, milestoneRes, ratingHistRes, dynamicHistRes, dynamicStateRes
+            tagsRes, algoRes, playersRes, histRes, goalsRes, potmRes, awardsRes, milestoneRes, ratingHistRes, dynamicHistRes, dynamicStateRes, dynamicMetricsRes
             // ^ milestoneRes = loadMilestoneConfig() (poziția 8). Fără el, ratingHistRes primea
             // rezultatul lui loadMilestoneConfig (undefined) în loc de player_rating_history.
         ] = await Promise.allSettled([
@@ -5064,9 +5079,10 @@ async function loadAll(){
             fetchAllRows(() => sb.from('player_rating_history').select('player_id,rating,created_at').order('created_at',{ascending:true})),
             fetchAllRows(() => sb.from('arena_dynamic_history').select('*').order('sequence_no').order('player_id')),
             sb.from('arena_dynamic_state').select('revision,applied_revision,processed,skipped,rebuilt_at').eq('id',1).maybeSingle(),
+            fetchAllRows(() => sb.from('arena_dr_metrics').select('*').order('player_id')),
         ]);
         const dataOf = r => r.status==='fulfilled' ? (r.value?.data ?? null) : null;
-        db.dynamicHistory=dataOf(dynamicHistRes)||[];db.dynamicState=dataOf(dynamicStateRes);
+        db.dynamicHistory=dataOf(dynamicHistRes)||[];db.dynamicState=dataOf(dynamicStateRes);db.dynamicMetrics=new Map((dataOf(dynamicMetricsRes)||[]).map(r=>[String(r.player_id),r]));
 
         // tags_config
         tagsConfig = dataOf(tagsRes) || [];

@@ -383,12 +383,13 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
             <div class="card-title">⚙️ Setări</div>
             <div class="algo-panel-grid weights-grid" id="weightsList"></div>
         </div>
-        <p style="font-size:.82rem;color:#aab8bf;line-height:1.5;margin:12px 0;">Ratingul de bază se calculează din atributele manuale și poziția principală. Ratingul efectiv include ajustarea Dynamic Rating (−20…+20), calculată exclusiv din rezultate. Ponderile de mai sus afectează repartizarea echipelor.</p>
+        <p style="font-size:.82rem;color:#aab8bf;line-height:1.5;margin:12px 0;">Ratingul de bază se calculează din atributele manuale și poziția principală. Ratingul efectiv include ajustarea Dynamic Rating (−20…+20), calculată din rezultate, contribuție individuală și influență statistică. Ponderile de mai sus afectează repartizarea echipelor.</p>
         <div class="card" style="margin-top:12px;"><div class="card-title">📈 Dynamic Rating</div>
- <p style="font-size:.8rem;line-height:1.5;margin:8px 0;">Elo adaptat · limită ±20 · toate sezoanele · goluri și assisturi fără bonus.</p>
+ <p style="font-size:.8rem;line-height:1.5;margin:8px 0;">V2 · limită ±20 · 50% rezultat, 35% contribuție (Carry Factor), 15% influență ajustată. Datele lipsă rămân neutre; evaluările manuale sunt private.</p>
  <label for="drK">Coeficient K (0,1–5; implicit 2)</label> <input id="drK" type="number" min="0.1" max="5" step="0.1" value="2" style="width:80px;margin:8px;"/>
  <button class="btn-sm btn-save" onclick="arenaDynamicRecalc()">Recalculează istoricul</button>
  <p id="drStatus" style="font-size:.76rem;margin-top:10px;">Încarcă starea…</p></div>
+ <div class="card"><div class="card-title">Player Influence · verificare rating</div><p style="font-size:.75rem;line-height:1.5;">Semnalele sunt estimări, nu verdicturi. Comparațiile cu/fără coechipier nu dovedesc cauzalitatea. Portarii ficși nu primesc coeficient de influență pentru turele în care își schimbă echipa.</p><button class="btn-sm btn-save" onclick="dr2LoadAnalysis()">Încarcă analiza</button><div id="dr2Analysis"></div><select id="dr2PeerSelect" class="p-input" style="width:100%;margin-top:8px;" onchange="dr2LoadPeers()"><option value="">— alege jucător —</option></select><div id="dr2Peers" style="font-size:.77rem;margin-top:8px;"></div></div>
  <div class="save-bar show" id="algoSaveBar">
             <button class="reset-btn-sm" onclick="resetAlgorithm()">↺ Reset</button>
             <button class="save-btn" onclick="saveAlgorithm()">💾 Salvează Algoritmul</button>
@@ -507,6 +508,13 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
                 <div style="font-size:.73rem;color:#929bad;margin-top:12px;line-height:1.45;">Evaluările sunt afișate agregat, fără numele votanților. Voturile vechi fără feedback nu intră în medie.</div>
             </div>
 
+            <div class="card" id="dr2EvaluationCard">
+                <details><summary style="cursor:pointer;font-weight:700;">Evaluare individuală · Dynamic Rating V2</summary>
+                <p style="font-size:.74rem;line-height:1.5;margin:8px 0;">Doar administratorul. Selectează confruntarea; evaluează numai prestațiile pe care le-ai observat. Automat = folosește datele disponibile; Normal = contribuție individuală neutră. Ratingul se recalculează, fără modificarea rezultatului.</p>
+                <select id="dr2MatchSelect" class="p-input" style="width:100%;" onchange="dr2LoadEvaluations()"></select>
+                <div id="dr2EvalRows" style="margin-top:8px;"></div><button id="dr2SaveButton" class="btn-sm btn-save" onclick="dr2SaveEvaluations()" disabled>Salvează evaluările</button><div id="dr2EvalStatus" style="font-size:.75rem;margin-top:8px;" role="status"></div>
+                </details>
+            </div>
             <div class="card">
                 <div class="card-title">✏️ Setează Manual POTM</div>
                 <div style="font-size:.68rem;color:#555;margin-bottom:8px;">Suprascrie rezultatul votului — dacă alegi pe cineva aici, acesta devine POTM-ul oficial indiferent de voturi.</div>
@@ -517,8 +525,8 @@ html,body{background:#0a0c10;color:#fff;font-family:'Rajdhani',sans-serif;min-he
             </div>
 
             <div class="card">
-                <div class="card-title">⭐ MVP din meciuri (goluri + minute)</div>
-                <div style="font-size:.68rem;color:#555;margin-bottom:8px;">MVP NU e votat de colegi — se calculează automat: goluri + minute jucate/90, pe TOATĂ selecția de mai sus. Aici vezi exact clasamentul care a decis câștigătorul, ca să înțelegi de ce a ieșit cineva, și poți suprascrie dacă nu ți se pare corect.</div>
+                <div class="card-title">⭐ MVP din meciuri (2 × goluri + assisturi)</div>
+                <div style="font-size:.68rem;color:#555;margin-bottom:8px;">MVP NU e votat de colegi — se calculează automat: 2 × goluri + assisturi, pe TOATĂ selecția de mai sus. Aici vezi exact clasamentul care a decis câștigătorul, ca să înțelegi de ce a ieșit cineva, și poți suprascrie dacă nu ți se pare corect.</div>
                 <div id="mvpBreakdownList" style="font-size:.8rem;margin-bottom:10px;"></div>
                 <select id="mvpManualSelect" class="p-input" style="width:100%;margin-bottom:8px;">
                     <option value="">— fără suprascriere (folosește calculul) —</option>
@@ -1186,6 +1194,48 @@ async function arenaDynamicSettingsLoad(){
  const target=document.getElementById('drStatus');if(!target)return;
  try{const {data,error}=await sb.from('arena_dynamic_state').select('id,k,revision,applied_revision,processed,skipped,rebuilt_at,last_error').eq('id',1).maybeSingle();if(error||!data)throw Error(error?.message||'Migrare indisponibilă');document.getElementById('drK').value=data.k;target.textContent=`${data.processed} confruntări procesate · ${data.skipped} omise · ${data.revision===data.applied_revision?'Actualizat':'Recalculare necesară'}${data.last_error?' · '+data.last_error:''}`;}catch(e){target.textContent='Dynamic Rating indisponibil: '+e.message;}}
  async function arenaDynamicRecalc(){if(!await settingsCanEdit())return showToast('Doar administratorul poate recalcula.');const input=document.getElementById('drK'),k=Number(input.value);if(!Number.isFinite(k)||k<.1||k>5)return showToast('Coeficientul K trebuie să fie între 0,1 și 5.');if(!confirm('Recalculezi toate ajustările istorice cu K='+k+'? Atributele și rezultatele nu se schimbă.'))return;const target=document.getElementById('drStatus');target.textContent='Recalculare…';try{const {data,error}=await sb.rpc('arena_dr_recalculate',{p_k:k});if(error)throw error;showToast('Dynamic Rating recalculat');await loadAll();await arenaDynamicSettingsLoad();}catch(e){target.textContent='Eroare: '+e.message;}}
+
+// DR2 admin tools: explicit load, no polling, no writes until Save.
+let dr2EvalSeq=0,dr2EvalData=[],dr2EvalChanges={},dr2EvalMatch='',dr2EvalBusy=false,dr2PeerSeq=0;
+function dr2SetupEvaluations(){
+ const select=document.getElementById('dr2MatchSelect');if(!select||!_potmAdminMatch)return;
+ select.replaceChildren();for(const h of getSessionRowsFor(_potmAdminMatch)){const opt=document.createElement('option');opt.value=String(h._dbId);opt.textContent=potmMatchLabel(h);select.append(opt);}dr2LoadEvaluations();
+}
+function dr2EvalRender(){
+ const root=document.getElementById('dr2EvalRows');root.replaceChildren();
+ if(!dr2EvalData.length){root.textContent='Nicio participare eligibilă în istoricul Dynamic Rating.';return;}
+ const options=[['auto','Auto'],['-2','−−'],['-1','−'],['0','='],['1','+'],['2','++']];
+ const titles=['Automat','Foarte slab','Sub așteptări','Normal','Bun','Decisiv'];
+ for(const row of dr2EvalData){const id=String(row.id),grade=Object.prototype.hasOwnProperty.call(dr2EvalChanges,id)?dr2EvalChanges[id]:row.grade;
+  const item=document.createElement('div');item.style.cssText='padding:9px 0;border-bottom:1px solid var(--border);';
+  const name=document.createElement('div');name.style.cssText='font-size:.82rem;font-weight:700;margin-bottom:5px;';name.textContent=(row.keeper?'🧤 ':'')+row.name+' · Δ '+(Number(row.delta)>=0?'+':'')+Number(row.delta).toFixed(2);item.append(name);
+  const group=document.createElement('div');group.style.cssText='display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;';
+  options.forEach(([v,label],i)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.title=titles[i];b.setAttribute('aria-label',titles[i]);const active=v==='auto'?grade==null:Number(v)===grade;b.setAttribute('aria-pressed',String(active));b.style.cssText='min-height:36px;border:1px solid var(--border);border-radius:7px;cursor:pointer;font-weight:700;font-size:.78rem;color:'+(active?'#fff':'inherit')+';background:'+(active?(i===1||i===2?'#a23c43':i>=4?'#238660':'#536b65'):'transparent');b.disabled=dr2EvalBusy;b.onclick=()=>{dr2EvalChanges[id]=v==='auto'?null:Number(v);dr2EvalRender();document.getElementById('dr2SaveButton').disabled=false;};group.append(b);});item.append(group);root.append(item);
+ }
+}
+async function dr2LoadEvaluations(){
+ const select=document.getElementById('dr2MatchSelect'),status=document.getElementById('dr2EvalStatus'),root=document.getElementById('dr2EvalRows'),button=document.getElementById('dr2SaveButton');
+ if(dr2EvalBusy)return;
+ if(Object.keys(dr2EvalChanges).length&&dr2EvalMatch&&select.value!==dr2EvalMatch&&!confirm('Renunți la evaluările nesalvate?')){if([...select.options].some(o=>o.value===dr2EvalMatch))select.value=dr2EvalMatch;else{dr2EvalChanges={};dr2EvalData=[];root.textContent='Alege din nou meciul.';button.disabled=true;}return;}
+ const seq=++dr2EvalSeq,match=select.value;dr2EvalMatch=match;dr2EvalChanges={};dr2EvalData=[];button.disabled=true;root.textContent='Se încarcă…';status.textContent='';
+ if(!match){root.textContent='Alege o confruntare.';return;}
+ try{const {data,error}=await sb.rpc('arena_dr_v2_evaluations',{p_match:match});if(seq!==dr2EvalSeq)return;if(error)throw error;dr2EvalData=data||[];dr2EvalRender();}catch(e){if(seq===dr2EvalSeq){root.textContent='Evaluările nu sunt disponibile.';status.textContent=e.message;}}
+}
+async function dr2SaveEvaluations(){
+ if(dr2EvalBusy||!Object.keys(dr2EvalChanges).length)return;const match=dr2EvalMatch,button=document.getElementById('dr2SaveButton'),status=document.getElementById('dr2EvalStatus'),select=document.getElementById('dr2MatchSelect');
+ dr2EvalBusy=true;button.disabled=true;select.disabled=true;document.getElementById('potmMatchSelect').disabled=true;dr2EvalRender();status.textContent='Salvare și recalculare…';
+ let saved=false,msg='';try{const {data,error}=await sb.rpc('arena_dr_v2_save',{p_match:match,p_grades:dr2EvalChanges});if(error)throw error;saved=Boolean(data?.ok||data?.saved);msg=data?.ok?'Evaluări salvate · rating actualizat.':data?.saved?'Evaluări salvate. Recalculare necesară: '+data.error:'Răspuns neconfirmat.';if(saved)dr2EvalChanges={};}catch(e){msg='Eroare: '+e.message;}finally{dr2EvalBusy=false;select.disabled=false;document.getElementById('potmMatchSelect').disabled=false;}
+ if(saved){await dr2LoadEvaluations();arenaDynamicSettingsLoad();}else{dr2EvalRender();button.disabled=false;}status.textContent=msg;
+}
+async function dr2LoadAnalysis(){
+ const target=document.getElementById('dr2Analysis'),select=document.getElementById('dr2PeerSelect');target.textContent='Se încarcă…';
+ try{if(!await settingsCanEdit())throw Error('Doar administratorul.');const [metricsRes,playerRes]=await Promise.all([sb.from('arena_dr_metrics').select('*').order('player_id'),sb.from('players').select('id,name,arena_dynamic_rating')]);if(metricsRes.error||playerRes.error)throw metricsRes.error||playerRes.error;const list=metricsRes.data||[];const names=new Map((playerRes.data||[]).map(p=>[String(p.id),{...p,dynamicRating:p.arena_dynamic_rating}]));select.replaceChildren(new Option('— alege jucător —',''));list.filter(m=>names.has(String(m.player_id))).sort((a,b)=>names.get(String(a.player_id)).name.localeCompare(names.get(String(b.player_id)).name,'ro')).forEach(m=>select.add(new Option(names.get(String(m.player_id)).name,String(m.player_id))));
+ const candidates=list.filter(m=>Number(m.confidence)>=.35&&names.has(String(m.player_id))).map(m=>{const p=names.get(String(m.player_id));return {name:p.name,conf:Number(m.confidence),dyn:Number(p.dynamicRating)||0,infl:Number(m.influence)||0,gap:Number(m.influence)*.2-(Number(p.dynamicRating)||0)};}).filter(m=>Math.abs(m.gap)>=4).sort((a,b)=>Math.abs(b.gap)-Math.abs(a.gap));
+ target.replaceChildren();const info=document.createElement('p');info.style.fontSize='.75rem';info.textContent=candidates.length?'Posibile discrepanțe între influența estimată și ajustarea actuală (nu sunt corecții automate):':'Nicio discrepanță suficient de susținută în datele disponibile.';target.append(info);for(const m of candidates.slice(0,20)){const row=document.createElement('div');row.style.cssText='padding:7px 0;border-bottom:1px solid var(--border);font-size:.78rem;';row.textContent=`${m.name} · ${m.gap>0?'posibil subevaluat':'posibil supraevaluat'} · ${Math.round(m.conf*100)}% încredere · ajustare ${m.dyn.toFixed(2)} · influență ${m.infl.toFixed(1)}/100`;target.append(row);}
+ }catch(e){target.textContent=e.message;}
+}
+async function dr2LoadPeers(){const seq=++dr2PeerSeq,player=document.getElementById('dr2PeerSelect').value,root=document.getElementById('dr2Peers');root.textContent=player?'Se încarcă…':'';if(!player)return;try{const {data,error}=await sb.rpc('arena_dr_v2_peers',{p_player:player});if(seq!==dr2PeerSeq)return;if(error)throw error;root.replaceChildren();if(!data?.length){root.textContent='Nu există suficiente comparații (minimum 3 cu și 3 fără același coechipier). Portarii ficși nu sunt incluși.';return;}for(const m of data){const line=document.createElement('div');line.style.cssText='padding:7px 0;border-bottom:1px solid var(--border);';line.textContent=`${m.name} · cu: ${Math.round(100*m.with_w/m.with_n)}% (${m.with_n} M) · fără: ${Math.round(100*m.without_w/m.without_n)}% (${m.without_n} M)`;root.append(line);}}catch(e){if(seq===dr2PeerSeq)root.textContent=e.message;}}
+
 function buildAlgorithmPanel(){
     arenaDynamicSettingsLoad();
     const groups = [];
@@ -1573,16 +1623,13 @@ function computeSessionMvpWinner(rows){
         playersInRow.forEach(n => { totalSeconds[n] = (totalSeconds[n]||0) + rowSeconds; });
     });
     const allNames = new Set([...Object.keys(totalGoals), ...Object.keys(totalAssists), ...Object.keys(totalSeconds)]);
-    // MVP = goluri + asisturi + minute jucate (în acea sesiune/meci). Minutele
-    // contează scalat la /90 (ca o fracție de meci întreg), ca să nu domine
-    // brut goluri/asisturi — un jucător cu 3 goluri și 40 min tot bate pe unul
-    // cu 0 goluri și 90 min, dar la goluri/asisturi egale, mai multe minute decid.
+    // MVP statistic: 2 × goluri + assisturi; departajare după goluri, apoi minute.
     const candidates = [...allNames].map(name => {
         const goals = totalGoals[name] || 0;
         const assists = totalAssists[name] || 0;
         const minutes = Math.round((totalSeconds[name]||0) / 60);
-        return { name, goals, assists, minutes, score: goals + assists + minutes/90 };
-    }).sort((a,b) => b.score - a.score);
+        return { name, goals, assists, minutes, score: 2*goals + assists };
+    }).sort((a,b) => b.score - a.score || b.goals - a.goals || b.minutes - a.minutes);
     // cleared = "NICIUN MVP la acest meci", diferit de manualId==null ("fără
     // suprascriere, folosește calculul"). Fără asta, singurul mod de a "șterge"
     // MVP-ul greșit era să alegi pe altcineva — nu puteai pur și simplu să spui
@@ -1816,6 +1863,11 @@ let _potmAdminMatch = null;
 async function loadPotmMatchDetails(){
     const sel = document.getElementById('potmMatchSelect');
     const matchId = sel.value;
+    if(dr2EvalBusy){sel.value=String(_potmAdminMatch?._dbId||'');return;}
+    if(Object.keys(dr2EvalChanges).length&&String(_potmAdminMatch?._dbId||'')!==String(matchId)){
+        if(!confirm('Renunți la evaluările nesalvate?')){sel.value=String(_potmAdminMatch?._dbId||'');return;}
+        dr2EvalChanges={};++dr2EvalSeq;
+    }
     if (!matchId){ document.getElementById('potmMatchPanel').style.display='none'; return; }
     _potmAdminMatch = db.history.find(h=>String(h._dbId)===String(matchId));
     if (!_potmAdminMatch) return;
@@ -1837,6 +1889,7 @@ async function loadPotmMatchDetails(){
     }
 
     document.getElementById('potmMatchPanel').style.display = 'block';
+    dr2SetupEvaluations();
     await refreshPotmVotes();
     refreshMvpBreakdown();
 }
